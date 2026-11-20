@@ -7,13 +7,10 @@ __pycache__/
 .venv/
 venv/
 
-# Local Codex project memory; keep private for public repos.
+# Local documentation, plans, and Codex project memory.
 /AGENTS.md
-/docs/PROJECT_CONTEXT.md
-/docs/DECISIONS.md
-/docs/TASKS.md
-/docs/CHANGELOG_WORK.md
-/docs/PROJECT_MEMORY_ARCHIVE_*.md
+/docs/
+/plans/
 
 # Transitional legacy root paths; keep ignored during docs/ migration.
 /PROJECT_CONTEXT.md

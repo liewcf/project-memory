@@ -1,6 +1,6 @@
 ---
 name: project-memory
-description: Use when setting up, updating, reviewing, repairing, compacting, or summarizing project memory files across Codex, Claude, and other agent sessions.
+description: Use to catch up on or resume a project from saved tasks, decisions, and verification. Also use to set up, update, review, repair, or compact project memory.
 ---
 
 # Project Memory
@@ -49,14 +49,17 @@ Resolve the skill directory from this loaded `SKILL.md` path, then run from the 
 python3 <project-memory skill dir>/scripts/setup_project_memory.py
 ```
 
-Setup creates or migrates memory files and refreshes the `AGENTS.md` memory
-requirement; it does not infer project facts. Report created, updated, existing,
-migrated, unchanged, and left-in-place files. In an existing project, recommend
-or run `update` next unless the user asked for setup only.
+Setup creates or migrates memory files and adds or upgrades intact generated
+guidance. Report planned or completed actions and any preflight conflict.
+Use update separately to record project facts. For agent discovery and setup options, see `references/compatibility.md`.
 
 ## Before Substantive Work
 
-For substantial work, read existing memory before acting. See `## Before Work` in `references/modes.md` for the step order.
+For substantive work in a fresh, switched, or context-compacted session, read
+applicable instructions, the active task sections, and the project overview and
+constraints. Follow relevant headings or links into decisions and history. In a
+continuing session, reread changed state before relying on it and reread target
+files before editing. Keep trivial edits lightweight. See `## Before Work` in `references/modes.md`.
 
 ## Completion Memory Check
 
@@ -73,14 +76,11 @@ durable lesson, raw command output, or changes with no future value. If no updat
 
 ## Update Rules
 
-Run the completion memory check first. If an update is needed, read current
-memory plus the strongest cheap evidence: `AGENTS.md`, README or docs, project
-files, config, commands/checks, source layout, changelog notes, and recent git
-history when present.
-
-Update only what changed. Keep entries concise, dated where history matters, and
-evidence-based. Separate confirmed facts from assumptions. Do not create phases,
-roadmaps, branches, PRs, or workflow state unless the user asks.
+Run the completion memory check first. Update populated docs directly. Follow Update in
+`references/modes.md`. Keep active scope, unresolved blockers, verification
+gaps tied to their targets and evidence, and one next action in `docs/TASKS.md`.
+Read back saved decisions to confirm the accepted rationale survived. Record
+each milestone once. Identical evidence should leave file contents unchanged.
 
 After `update`, `review`, or `repair`, assess whether memory is noisy enough to
 recommend `compact`. Do not run compaction automatically unless requested.

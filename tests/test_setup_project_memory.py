@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,20 +50,20 @@ class SetupProjectMemoryTests(unittest.TestCase):
 
     def run_setup(self) -> int:
         with redirect_stdout(io.StringIO()):
-            return self.module.main()
+            return self.module.main([])
 
     def run_setup_with_output(self) -> tuple[int, str]:
         output = io.StringIO()
         with redirect_stdout(output):
-            result = self.module.main()
+            result = self.module.main([])
         return result, output.getvalue()
 
-    def run_setup_subprocess(self) -> subprocess.CompletedProcess[str]:
+    def run_setup_subprocess(self, *args: str, cwd=None) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, str(SCRIPT_PATH)],
+            [sys.executable, str(SCRIPT_PATH), *args],
             capture_output=True,
             text=True,
-            cwd=self.temp_dir.name,
+            cwd=cwd or self.temp_dir.name,
         )
 
     def test_creates_docs_directory_and_memory_files(self) -> None:
@@ -97,7 +98,7 @@ class SetupProjectMemoryTests(unittest.TestCase):
             tasks,
         )
         self.assertIn("## Verification", tasks)
-        self.assertIn("- Not yet verified against project evidence.", tasks)
+        self.assertIn("Record the target, result, evidence, and any remaining gap.", tasks)
 
     def test_project_context_template_is_generic(self) -> None:
         self.assertEqual(self.run_setup(), 0)
@@ -135,6 +136,174 @@ class SetupProjectMemoryTests(unittest.TestCase):
         agents = Path("AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("Keep the local build command documented.", agents)
         self.assertIn(self.module.AGENTS_REQUIREMENT_HEADING, agents)
+        self.assertIn("the active sections of `docs/TASKS.md`", agents)
+
+    def test_cli_upgrades_historical_generated_sections(self) -> None:
+        fixtures = ROOT / "tests/fixtures/legacy-requirements"
+        path = Path("AGENTS.md")
+        for revision in ("f0a5c39", "1df4dad", "63aa91d"):  # 2a7d86d has the same section as 63aa91d.
+            with self.subTest(revision=revision):
+                original = (fixtures / f"{revision}.md").read_bytes()
+                path.write_bytes(original)
+                self.assertEqual(self.run_setup_subprocess("--dry-run").returncode, 0)
+                self.assertEqual(path.read_bytes(), original)
+                result = self.run_setup_subprocess()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(self.module.AGENTS_REQUIREMENT, path.read_text())
+                self.assertIn("Unchanged: AGENTS.md", self.run_setup_subprocess().stdout)
+                edited = original + b"Preserve local indexing rules.\n"
+                path.write_bytes(edited)
+                self.assertNotEqual(self.run_setup_subprocess().returncode, 0)
+                self.assertEqual(path.read_bytes(), edited)
+
+    def test_cli_preserves_inline_comment_examples(self) -> None:
+        path = Path("AGENTS.md")
+        original = b"Use `<!--` to start a comment.\r\n"
+        unfinished = original + b"<!-- unfinished\r\n"
+        path.write_bytes(unfinished)
+        refused = self.run_setup_subprocess()
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("unclosed", refused.stderr)
+        self.assertEqual(path.read_bytes(), unfinished)
+        self.assertFalse(Path("docs").exists())
+        path.write_bytes(original)
+        result = self.run_setup_subprocess()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(path.read_bytes().startswith(original))
+        self.assertIn("Unchanged: AGENTS.md", self.run_setup_subprocess().stdout)
+
+    def test_cli_refuses_to_overwrite_custom_requirement(self) -> None:
+        original = (
+            b"## Project Memory Requirement\n\n"
+            b"Preserve original scan labels when recording an index update.\n"
+        )
+        Path("AGENTS.md").write_bytes(original)
+        result = self.run_setup_subprocess()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AGENTS.md", result.stderr)
+        self.assertEqual(Path("AGENTS.md").read_bytes(), original)
+        self.assertFalse(Path("docs").exists())
+
+    def test_cli_preserves_legacy_surroundings_and_ignores_fenced_lookalikes(self) -> None:
+        prefix = b"# Notes  \r\n\r\n  ~~~~md\r\n## Project Memory Requirement\r\n"
+        prefix += b"<!-- project-memory:begin v99 -->\r\n  ~~~~~\r\n\r\n"
+        legacy = self.module.LEGACY_REQUIREMENTS[0].replace("\n", "\r\n").encode()
+        suffix = b"\r\n\r\n# Another top-level section\r\nKeep this.  "
+        path = Path("AGENTS.md")
+        path.write_bytes(prefix + legacy + suffix)
+
+        result = self.run_setup_subprocess()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            path.read_bytes(),
+            prefix + self.module.AGENTS_REQUIREMENT.rstrip("\n").replace("\n", "\r\n").encode() + suffix,
+        )
+        before = path.stat().st_mtime_ns, path.read_bytes()
+        result = self.run_setup_subprocess()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((path.stat().st_mtime_ns, path.read_bytes()), before)
+
+    def test_cli_rejects_ambiguous_requirements_before_migration(self) -> None:
+        current = self.module.AGENTS_REQUIREMENT
+        legacy = self.module.LEGACY_REQUIREMENTS[0]
+        Path("TASKS.md").write_text("# Legacy tasks\n")
+        for content in (
+            legacy + "\n\n" + legacy,
+            legacy + "\n\n### Custom subsection\nKeep this.\n",
+            "Project Memory Requirement\n--------------------------\nCustom.\n",
+            current.replace(" v1 ", " v99 "),
+            current.replace(self.module.END_REQUIREMENT, ""),
+            current.replace("Do not store secrets", "Never store secrets"),
+            current + current,
+        ):
+            with self.subTest(content=content[:60]):
+                path = Path("AGENTS.md")
+                path.write_text(content)
+                result = self.run_setup_subprocess()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("AGENTS.md", result.stderr)
+                self.assertIn("manually", result.stderr)
+                self.assertEqual(path.read_text(), content)
+                self.assertFalse(Path("docs").exists())
+                self.assertEqual(Path("TASKS.md").read_text(), "# Legacy tasks\n")
+
+    def test_preview_and_help_do_not_create_docs(self) -> None:
+        path = Path("AGENTS.md")
+        path.write_text("# Custom guidance\n")
+        path.chmod(0o640)
+        before = path.stat(), Path(".").stat(), path.read_bytes()
+        help_result = self.run_setup_subprocess("--help")
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("--dry-run", help_result.stdout)
+        result = self.run_setup_subprocess("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dry run", result.stdout)
+        self.assertIn("Updated: AGENTS.md", result.stdout)
+        self.assertEqual(list(Path(".").iterdir()), [path])
+        self.assertEqual(path.stat().st_mode, before[0].st_mode)
+        self.assertEqual(path.stat().st_mtime_ns, before[0].st_mtime_ns)
+        self.assertEqual(Path(".").stat().st_mtime_ns, before[1].st_mtime_ns)
+        self.assertEqual(path.read_bytes(), before[2])
+
+    def test_preview_actions_match_apply_with_legacy_collision(self) -> None:
+        Path("docs").mkdir()
+        Path("docs/TASKS.md").write_text("# Current tasks\n")
+        Path("TASKS.md").write_text("# Older tasks\n")
+        Path("DECISIONS.md").write_text("# Legacy decisions\n")
+
+        def snapshot():
+            return {path: (path.stat().st_mode, path.stat().st_mtime_ns,
+                           path.read_bytes() if path.is_file() else None)
+                    for path in Path(".").rglob("*")}
+
+        before = snapshot()
+        with tempfile.TemporaryDirectory() as copy:
+            shutil.copytree(Path.cwd(), copy, dirs_exist_ok=True)
+            preview = self.run_setup_subprocess("--dry-run")
+            self.assertEqual(snapshot(), before)
+            applied = self.run_setup_subprocess(cwd=copy)
+            self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(preview.stdout.splitlines()[2:], applied.stdout.splitlines()[2:])
+        self.assertIn("Legacy root files left in place: TASKS.md", preview.stdout)
+        self.assertIn("Migrated from root: DECISIONS.md", preview.stdout)
+
+    def test_invalid_options_are_rejected_before_preflight(self) -> None:
+        Path("TASKS.md").write_text("# Legacy tasks\n")
+        for flag in ("--dry-ru", "--unknown", "unexpected"):
+            with self.subTest(flag=flag):
+                result = self.run_setup_subprocess(flag)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(flag, result.stderr)
+                self.assertEqual(list(Path(".").iterdir()), [Path("TASKS.md")])
+
+    def test_preview_reports_conflicts_and_inspects_unsafe_paths(self) -> None:
+        path = Path("AGENTS.md")
+        path.write_text("## Project Memory Requirement\n\nPrivate instructions.\n")
+        preview = self.run_setup_subprocess("--dry-run")
+        applied = self.run_setup_subprocess()
+        self.assertNotEqual(preview.returncode, 0)
+        self.assertEqual(preview.stderr, applied.stderr)
+        self.assertIn("AGENTS.md", preview.stderr)
+        self.assertFalse(Path("docs").exists())
+
+        path.unlink()
+        Path("docs").symlink_to("elsewhere")
+        preview = self.run_setup_subprocess("--dry-run")
+        self.assertNotEqual(preview.returncode, 0)
+        self.assertIn("symlinked", preview.stderr)
+        self.assertFalse(path.exists())
+
+    def test_apply_rechecks_files_after_an_independent_preview(self) -> None:
+        path = Path("AGENTS.md")
+        path.write_text("# Guidance\n")
+        self.assertEqual(self.run_setup_subprocess("--dry-run").returncode, 0)
+        changed = "## Project Memory Requirement\n\nCustom guidance added after preview.\n"
+        path.write_text(changed)
+        applied = self.run_setup_subprocess()
+        self.assertNotEqual(applied.returncode, 0)
+        self.assertEqual(path.read_text(), changed)
+        self.assertFalse(Path("docs").exists())
 
     def test_existing_root_path_agents_requirement_is_updated(self) -> None:
         Path("AGENTS.md").write_text(

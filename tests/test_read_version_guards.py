@@ -68,25 +68,53 @@ class ReadVersionGuardTests(unittest.TestCase):
                     self.assertEqual(list(docs.glob(".*.tmp")), [])
                     self.assertEqual(list(docs.glob(".TASKS.md.*")), [])
 
+    def test_changed_shared_instructions_stop_bridge_publication(self):
+        original_create = setup_project_memory.create_missing_docs
+        for action in ("rename", "edit"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory(dir=self.root) as tmp:
+                root = Path(tmp)
+                agents = root / "AGENTS.md"
+                agents.write_text(setup_project_memory.template_for("AGENTS.md"))
+
+                def concurrent_change(root, filenames):
+                    original_create(root, filenames)
+                    if action == "rename":
+                        agents.rename(root / "saved.md")
+                    else:
+                        agents.write_text("New user instructions.\n")
+
+                with mock.patch.object(Path, "cwd", return_value=root), mock.patch.object(
+                    setup_project_memory, "create_missing_docs", side_effect=concurrent_change
+                ):
+                    with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "AGENTS.md"):
+                        setup_project_memory.main(["--agents=claude-code"])
+                self.assertFalse((root / "CLAUDE.md").exists())
+                if action == "rename":
+                    self.assertFalse(agents.exists())
+                    self.assertTrue((root / "saved.md").exists())
+                else:
+                    self.assertEqual(agents.read_text(), "New user instructions.\n")
+
     def test_agents_refresh_preserves_concurrent_edits(self):
         for content in (
             "# Existing guidance\n",
-            "# Existing guidance\n\n## Project Memory Requirement\n\nOld instructions.\n",
+            "# Existing guidance\n\n## Project Memory Requirement\n\n- `PROJECT_CONTEXT.md` for stable project facts.\n- `DECISIONS.md` for dated technical or product decisions.\n- `TASKS.md` for current tasks.\n- `CHANGELOG_WORK.md` for dated notes.\n",
         ):
             with self.subTest(content=content):
                 path = self.root / "AGENTS.md"
                 path.write_text(content, encoding="utf-8")
                 updated = content + "\nConcurrent user guidance.\n"
-                original = setup_project_memory.has_project_memory_requirement
+                original = setup_project_memory.requirement_change
 
                 def mutate_after_read(text):
                     result = original(text)
                     path.write_text(updated, encoding="utf-8")
                     return result
 
-                with mock.patch.object(setup_project_memory, "has_project_memory_requirement", side_effect=mutate_after_read):
+                with mock.patch.object(setup_project_memory, "requirement_change", side_effect=mutate_after_read):
                     with self.assertRaises(path_safety.UnsafeProjectPath):
-                        setup_project_memory.ensure_agents_requirement(self.root, path)
+                        change = setup_project_memory.plan_agents_requirement(self.root)
+                        setup_project_memory.publish_text_change(self.root, change)
                 self.assertEqual(path.read_text(encoding="utf-8"), updated)
                 self.assertEqual(list(self.root.glob(".AGENTS.md.*")), [])
 

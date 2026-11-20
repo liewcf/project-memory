@@ -1,0 +1,43 @@
+--- a/docs/CHANGELOG_WORK.md
++++ b/docs/CHANGELOG_WORK.md
+@@ -7 +7 @@
+-updated: "2026-11-18"
++updated: "2026-11-20"
+@@ -23,0 +24,4 @@
++## 2026-11-20
++
++- Updated memory from the user’s report: the archive lead approved the edition 2 field list and accepted accession-month index sorting because quarterly reconciliation has only folder-month dividers. Removed the approval blocker and recorded the full 80-record export check as the next action. Original scan labels remain preserved; no index artifact was edited, setup run, or export check performed.
++
+--- a/docs/DECISIONS.md
++++ b/docs/DECISIONS.md
+@@ -7 +7 @@
+-updated: "2026-11-18"
++updated: "2026-11-20"
+@@ -22,0 +23,5 @@
++## 2026-11-20
++
++- The archive lead approved the edition 2 field list, resolving the field-list approval blocker (user report).
++- The archive lead accepted accession-month sorting for the edition 2 exported index because quarterly reconciliation has only folder-month dividers (user report). Preserve original scan labels for physical retrieval.
++
+--- a/docs/PROJECT_CONTEXT.md
++++ b/docs/PROJECT_CONTEXT.md
+@@ -7 +7 @@
+-updated: "2026-11-18"
++updated: "2026-11-20"
+@@ -27,0 +28,2 @@
++- The edition 2 exported index uses accession-month order, accepted by the archive lead because quarterly reconciliation has only folder-month dividers.
++
+--- a/docs/TASKS.md
++++ b/docs/TASKS.md
+@@ -7 +7 @@
+-updated: "2026-11-18"
++updated: "2026-11-20"
+@@ -25 +25 @@
+-- Prepare the edition 2 index export for archive review.
++- Prepare the edition 2 index export for archive review using the approved field list and accession-month order; preserve original scan labels.
+@@ -29 +29 @@
+-- Awaiting approval to use the edition 2 field list.
++- None currently recorded; the archive lead approved the edition 2 field list (user report, 2026-11-20).
+@@ -37 +37 @@
+-- Obtain field-list approval before running the full export check.
++- Run the edition 2 full 80-record export check with the approved field list and accession-month order, preserving original scan labels. This check was not run during the memory-only update and remains unverified.

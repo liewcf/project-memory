@@ -1,0 +1,4 @@
+edition=2
+local_sample=12 passed
+full_export=80 pending
+carton_capacity=40

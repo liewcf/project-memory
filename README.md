@@ -1,8 +1,6 @@
 # Project Memory Skill
 
-An agent skill for setting up and maintaining concise project-level memory files across project folders and repositories, for Codex, Claude, and other coding-agent sessions.
-
-The skill gives future Codex sessions a stable place to find project context, decisions, active tasks, and recent work without relying only on chat history. It supports software, writing, research, design, operations, client work, and other structured projects.
+Project Memory gives Codex, Claude Code, and OpenCode a shared set of Markdown files for project handoffs. A fresh session can find the active task, the decision behind it, what has been verified, and what to do next. The skill works in Git repositories and ordinary project folders.
 
 ## What It Creates
 
@@ -14,9 +12,10 @@ Running setup in a project root creates or updates these files:
 - `docs/TASKS.md`: current tasks, blockers, and next actions.
 - `docs/CHANGELOG_WORK.md`: dated work log for changed files, docs, assets, behavior, deliverables, process, tooling, checks, and verification.
 
-Existing files are preserved. The setup script adds or refreshes the project memory requirement in `AGENTS.md` when needed.
-
-Setup initializes the memory structure only; it does not populate project-specific facts from project evidence. In an existing project, run `$project-memory update` after setup to fill in concise facts, tasks, decisions, and recent work.
+Setup creates missing files and preserves populated memory docs. If your project
+already has memory in `docs/`, run `$project-memory update` directly to refresh
+the facts. Run setup again when you want to upgrade the generated instructions
+in `AGENTS.md` or add a Claude Code import.
 
 ## Install
 
@@ -30,10 +29,14 @@ cp -R project-memory ~/.agents/skills/
 To refresh an existing installed copy from this checkout:
 
 ```bash
-rsync -a --delete --exclude '__pycache__' project-memory/ ~/.agents/skills/project-memory/
+rsync -a --exclude '__pycache__' --exclude '.DS_Store' project-memory/ ~/.agents/skills/project-memory/
 ```
 
 Restart Codex or open a new session if the skill does not appear immediately.
+
+For Claude Code or OpenCode, use the same package revision in the appropriate
+skill directory. The [compatibility reference](project-memory/references/compatibility.md)
+covers discovery paths, invocation, precedence, and how to verify the loaded copy.
 
 ## Usage
 
@@ -51,30 +54,12 @@ Other supported modes:
 - `$project-memory repair`: normalize broken or duplicated memory structure.
 - `$project-memory compact`: shorten noisy or stale memory while preserving useful history.
 
-## Example Workflow
+## Keeping memory current
 
-1. Install the skill.
-2. Run `$project-memory setup` in the project root.
-3. If this is an existing project, run `$project-memory update` to populate memory from current project evidence.
-4. Do project work.
-5. At wrap-up, run a completion memory check; run `$project-memory update` only if durable project context changed.
-6. Future agents read the memory files before continuing work.
-
-## Memory Quality
-
-Project memory is guidance, not the source of truth. Keep only stable, meaningful facts that are likely to affect future work.
-
-Good memory entries include durable conventions, design decisions, product or domain rules, process rules, content rules, structure constraints, accepted spec deviations, open questions, and validation requirements.
-
-Avoid recording temporary task progress, obvious implementation details, one-off debugging notes, routine changes, raw command output, secrets, credentials, or private user data. When memory conflicts with the current user instruction, current spec, current project files, or current checks, follow the current higher-authority source and update memory only if the correction is durable.
-
-## Lightweight Continuity
-
-Good project memory should leave future agents with one clear next action, the current verification state, and facts backed by local evidence.
-
-At task wrap-up, run a completion memory check. Update memory only if durable project context changed, such as decisions, commands, constraints, task state, blockers, verification state, or next action.
-
-This skill intentionally does not add phases, roadmaps, subagents, workflow configuration, branch automation, or PR automation. Use it as project memory, not as a project management system.
+At wrap-up, run a completion memory check. Update memory only if durable project context changed.
+Record decisions with their rationale, checks with their target and result, and open questions
+that affect the next action. Current instructions and project evidence take precedence when
+they conflict with saved memory.
 
 ## Worked Examples
 
@@ -82,19 +67,75 @@ This skill intentionally does not add phases, roadmaps, subagents, workflow conf
 - Other threads: Do not inspect other project threads for `update` unless the user asks for that context or provides it directly. Other threads can be stale, private, or about a different checkout. Use the current repo, current task, local files, current memory, and cheap git evidence.
 - Current tasks: Keep current items in `docs/TASKS.md` as bullets. Use numbered lists only when the order itself matters, such as a step-by-step next action.
 
+## Resume a handoff
+
+For substantive work in a fresh or switched session, read applicable
+instructions, the active task sections, and the project overview and
+constraints. Follow relevant headings or evidence links into decisions and
+history. In a continuing session, reread changed state before relying on it and
+reread target files before editing.
+
+Keep active scope, unresolved blockers, target-specific verification gaps, and
+one next action together in `docs/TASKS.md`. Record accepted decisions with their
+rationale and keep consequential history once in the work log. Repeating an
+update with identical evidence leaves existing file contents unchanged.
+
 ## Manual Setup Script
 
-After installing the skill, you can run the bundled setup script directly. Replace `<project-memory skill dir>` with the installed `project-memory` skill folder.
+The setup command is `python3 <project-memory skill dir>/scripts/setup_project_memory.py`.
+Use the folder for the skill you installed. For the Codex installation above,
+set the script path once in your shell.
 
 ```bash
-python3 <project-memory skill dir>/scripts/setup_project_memory.py
+setup_script="$HOME/.agents/skills/project-memory/scripts/setup_project_memory.py"
 ```
 
-Run it from the root of the project where you want memory files created.
+**Check older installations first.** Some older scripts run setup even when
+given an unknown option. In an empty disposable directory, run
+`python3 "$setup_script" --help`. Confirm the help lists `--dry-run` and the
+directory is still empty. Then run `python3 "$setup_script" --dry-run` there.
+It should list proposed changes and leave the directory empty.
 
-## Validate
+From your project root, preview the changes. Run the second command when
+you are ready to apply them.
 
-Run both shipped unittest suites for a complete check:
+```bash
+python3 "$setup_script" --dry-run
+python3 "$setup_script"
+```
+
+Setup upgrades intact `Project Memory Requirement` sections from older versions,
+including those that list the four memory files at the project root. It
+preserves the text around the section. If the section contains custom edits,
+appears twice, or has damaged or unknown version markers, setup stops before
+writing and identifies the conflict. A literal `<!--` inside a Markdown code
+span is safe to keep in your instructions.
+
+### Share instructions with Claude Code
+
+Add `--agents` to both commands to select the agents you use. For a project
+shared by all three, run the preview first and review the proposed changes.
+
+```bash
+python3 "$setup_script" --dry-run --agents codex,claude-code,opencode
+python3 "$setup_script" --agents codex,claude-code,opencode
+```
+
+Codex and OpenCode use `AGENTS.md` directly. For Claude Code, setup creates a
+root `CLAUDE.md` containing `@AGENTS.md`, or adds the relative import to the
+existing `CLAUDE.md` or `.claude/CLAUDE.md`. It reuses an active import.
+An import shown in a code example, including a multiline code span, stays an
+example. If both Claude instruction files exist, setup asks you to resolve
+which one should hold the import.
+
+Apply checks the files again. If an editor changes or moves an `AGENTS.md`
+that setup planned to leave unchanged, setup stops before writing the Claude
+import. Review the current files and rerun the preview. Earlier file operations
+may already have completed.
+
+## Test the skill
+
+From the source checkout, run the repository regression suite and the package smoke test.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_*.py"
@@ -176,33 +217,15 @@ python3 <project-memory skill dir>/scripts/repair_metadata.py --touch
 python3 <project-memory skill dir>/scripts/repair_metadata.py --root /path/to/project
 ```
 
-## Repository Layout
+## Repository layout
 
-```text
-project-memory/
-  SKILL.md
-  agents/openai.yaml
-  references/modes.md
-  scripts/metadata.py
-  scripts/metadata_defaults.py
-  scripts/metadata_frontmatter.py
-  scripts/file_metadata.py
-  scripts/metadata_repair.py
-  scripts/metadata_validation.py
-  scripts/path_safety.py
-  scripts/setup_project_memory.py
-  scripts/validate_metadata.py
-  scripts/repair_metadata.py
-  tests/test_package_smoke.py
-tests/
-  test_setup_project_memory.py
-  test_metadata.py
-  test_validate_metadata.py
-  test_repair_metadata.py
-  test_linux_metadata.py
-```
+| Location | Contents |
+| --- | --- |
+| [project-memory/](project-memory/) | Installable skill, including the entrypoint, agent metadata, references, scripts, and package smoke test. |
+| [tests/](tests/) | Repository regression tests and synthetic fixtures for legacy upgrades and agent handoffs. |
+| [Agent smoke record](tests/AGENT_SMOKE_TESTS.md) | Handoff procedure, observed results, and measurement limits. |
 
-The root-level `AGENTS.md` is the only root project memory file. `docs/PROJECT_CONTEXT.md`, `docs/DECISIONS.md`, `docs/TASKS.md`, and `docs/CHANGELOG_WORK.md` describe development history for this source package.
+Maintainer memory and completed plans stay local in `docs/` and `plans/`.
 
 ## Safety
 

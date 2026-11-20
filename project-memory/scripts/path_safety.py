@@ -143,12 +143,15 @@ def read_text_at(directory_fd: int, filename: str, relative_path: str) -> str:
 
 
 def read_text_with_version_at(
-    directory_fd: int, filename: str, relative_path: str
+    directory_fd: int, filename: str, relative_path: str, *, preserve_newlines: bool = False,
 ) -> tuple[str, FileVersion]:
     """Read text and its version, refusing changes during the read."""
     with open_project_file(directory_fd, filename, relative_path) as descriptor:
         version = file_version(os.fstat(descriptor))
-        with os.fdopen(descriptor, "r", encoding="utf-8", closefd=False) as handle:
+        with os.fdopen(
+            descriptor, "r", encoding="utf-8", closefd=False,
+            newline="" if preserve_newlines else None,
+        ) as handle:
             text = handle.read()
         if file_version(os.fstat(descriptor)) != version:
             raise UnsafeProjectPath(f"Project memory file changed during read: {relative_path}")

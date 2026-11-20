@@ -73,7 +73,7 @@ class PublicationOutcomeTests(unittest.TestCase):
             os.chdir(self.root)
             with self.fail_task_temp_cleanup():
                 with contextlib.redirect_stdout(output):
-                    code = setup_project_memory.main()
+                    code = setup_project_memory.main([])
         finally:
             os.chdir(previous)
         self.assertEqual(code, 1)
