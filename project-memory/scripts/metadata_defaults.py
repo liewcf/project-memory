@@ -2,26 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from datetime import date
 from pathlib import Path
 
 
 DOCS_DIR = Path("docs")
-
-MEMORY_FILES: tuple[str, ...] = (
-    "PROJECT_CONTEXT.md",
-    "DECISIONS.md",
-    "TASKS.md",
-    "CHANGELOG_WORK.md",
-)
-
-EXPECTED_DOC_TYPES: dict[str, str] = {
-    "PROJECT_CONTEXT.md": "context",
-    "DECISIONS.md": "decision_log",
-    "TASKS.md": "task_state",
-    "CHANGELOG_WORK.md": "work_log",
-}
 
 REQUIRED_FIELDS: tuple[str, ...] = (
     "title",
@@ -33,13 +18,6 @@ REQUIRED_FIELDS: tuple[str, ...] = (
     "tags",
     "audience",
     "related",
-)
-
-ALLOWED_DOC_TYPES: tuple[str, ...] = (
-    "context",
-    "decision_log",
-    "task_state",
-    "work_log",
 )
 
 ALLOWED_STATUSES: tuple[str, ...] = (
@@ -57,6 +35,46 @@ ALLOWED_AUDIENCES: tuple[str, ...] = (
 
 LIST_FIELDS: tuple[str, ...] = ("tags", "audience", "related")
 
+_DOCUMENTS = {
+    "PROJECT_CONTEXT.md": (
+        "context",
+        "Project Context",
+        "Stable project facts, structure, workflows, resources, and constraints.",
+        "stable",
+        ("context", "durable-knowledge"),
+        "No durable context recorded yet.",
+    ),
+    "DECISIONS.md": (
+        "decision_log",
+        "Decisions",
+        "Important project, product, technical, process, or content decisions "
+        "with rationale and consequences.",
+        "active",
+        ("decisions", "rationale"),
+        "No decisions recorded yet.",
+    ),
+    "TASKS.md": (
+        "task_state",
+        "Current Tasks",
+        "Current tasks, blockers, verification state, and recommended next actions.",
+        "active",
+        ("tasks", "current-state"),
+        "No current tasks recorded yet.",
+    ),
+    "CHANGELOG_WORK.md": (
+        "work_log",
+        "Work Changelog",
+        "Dated notes on changed files, deliverables, tooling, checks, and verification.",
+        "active",
+        ("changelog", "work-log", "verification"),
+        "No work log entries recorded yet.",
+    ),
+}
+
+MEMORY_FILES = tuple(_DOCUMENTS)
+EXPECTED_DOC_TYPES = {filename: fields[0] for filename, fields in _DOCUMENTS.items()}
+ALLOWED_DOC_TYPES = tuple(EXPECTED_DOC_TYPES.values())
+
 
 def today() -> str:
     return date.today().isoformat()
@@ -65,63 +83,23 @@ def today() -> str:
 def expected_metadata(filename: str) -> dict[str, object]:
     """Return fresh default metadata for *filename*."""
     current_date = today()
-    templates: dict[str, dict[str, object]] = {
-        "PROJECT_CONTEXT.md": {
-            "title": "Project Context",
-            "description": "Stable project facts, structure, workflows, resources, and constraints.",
-            "doc_type": EXPECTED_DOC_TYPES["PROJECT_CONTEXT.md"],
-            "status": "stable",
-            "created": current_date,
-            "updated": current_date,
-            "tags": ["project-memory", "context", "durable-knowledge"],
-            "audience": ["agent", "maintainer"],
-            "related": ["DECISIONS.md", "TASKS.md", "CHANGELOG_WORK.md"],
-        },
-        "DECISIONS.md": {
-            "title": "Decisions",
-            "description": (
-                "Important project, product, technical, process, or content "
-                "decisions with rationale and consequences."
-            ),
-            "doc_type": EXPECTED_DOC_TYPES["DECISIONS.md"],
-            "status": "active",
-            "created": current_date,
-            "updated": current_date,
-            "tags": ["project-memory", "decisions", "rationale"],
-            "audience": ["agent", "maintainer"],
-            "related": ["PROJECT_CONTEXT.md", "TASKS.md", "CHANGELOG_WORK.md"],
-        },
-        "TASKS.md": {
-            "title": "Current Tasks",
-            "description": "Current tasks, blockers, verification state, and recommended next actions.",
-            "doc_type": EXPECTED_DOC_TYPES["TASKS.md"],
-            "status": "active",
-            "created": current_date,
-            "updated": current_date,
-            "tags": ["project-memory", "tasks", "current-state"],
-            "audience": ["agent", "maintainer"],
-            "related": ["PROJECT_CONTEXT.md", "DECISIONS.md", "CHANGELOG_WORK.md"],
-        },
-        "CHANGELOG_WORK.md": {
-            "title": "Work Changelog",
-            "description": "Dated notes on changed files, deliverables, tooling, checks, and verification.",
-            "doc_type": EXPECTED_DOC_TYPES["CHANGELOG_WORK.md"],
-            "status": "active",
-            "created": current_date,
-            "updated": current_date,
-            "tags": ["project-memory", "changelog", "work-log", "verification"],
-            "audience": ["agent", "maintainer"],
-            "related": ["PROJECT_CONTEXT.md", "DECISIONS.md", "TASKS.md"],
-        },
+    _, title, description, status, tags, _placeholder = _DOCUMENTS[filename]
+    return {
+        "title": title,
+        "description": description,
+        "doc_type": EXPECTED_DOC_TYPES[filename],
+        "status": status,
+        "created": current_date,
+        "updated": current_date,
+        "tags": ["project-memory", *tags],
+        "audience": ["agent", "maintainer"],
+        "related": [other for other in MEMORY_FILES if other != filename],
     }
-    return dict(templates[filename])
 
 
 MINIMAL_BODIES: dict[str, str] = {
-    "PROJECT_CONTEXT.md": "# Project Context\n\nNo durable context recorded yet.\n",
-    "DECISIONS.md": "# Decisions\n\nNo decisions recorded yet.\n",
-    "TASKS.md": "# Current Tasks\n\nNo current tasks recorded yet.\n",
-    "CHANGELOG_WORK.md": "# Work Changelog\n\nNo work log entries recorded yet.\n",
+    filename: f"# {title}\n\n{placeholder}\n"
+    for filename, (_, title, _description, _status, _tags, placeholder) in _DOCUMENTS.items()
 }
 
 
@@ -132,4 +110,4 @@ def default_body(filename: str) -> str:
 def resolve_root(root_arg: str | None = None) -> Path:
     if root_arg is not None:
         return Path(root_arg)
-    return Path(os.getcwd())
+    return Path.cwd()

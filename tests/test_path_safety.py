@@ -1,14 +1,15 @@
-"""Failure and publication boundaries for descriptor-relative writes."""
+"""Failure and publication properties for descriptor-relative writes."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+import errno
+from itertools import product
 import os
 from pathlib import Path
 import stat
 import sys
-import tempfile
+from tempfile import TemporaryDirectory
 import unittest
-from unittest import mock
-
+from unittest.mock import Mock, patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "project-memory/scripts"
 if str(SCRIPTS_DIR) not in sys.path:
@@ -16,190 +17,195 @@ if str(SCRIPTS_DIR) not in sys.path:
 import path_safety
 
 
+@contextmanager
+def project_file():
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with path_safety.open_project_directory(root, Path(".")) as fd:
+            yield root / "TASKS.md", fd
+
+
+def write(target, fd, text="replacement", *, create=False, version=None):
+    path_safety.write_text_at(fd, target.name, target.name, text, create=create, expected_version=version)
+
+
+def read(target, fd):
+    return path_safety.read_text_with_version_at(fd, target.name, target.name)
+
+
+def mode(path):
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def intercept_io(method, effect):
+    fdopen = os.fdopen
+
+    @contextmanager
+    def wrapped(*args, **kwargs):
+        with fdopen(*args, **kwargs) as handle:
+            stream = Mock(wraps=handle)
+            getattr(stream, method).side_effect = lambda *values: effect(handle, *values)
+            yield stream
+
+    return patch.object(os, "fdopen", wrapped)
+
+
+@unittest.skipUnless(path_safety.descriptor_safety_supported(), "requires descriptor-relative writes")
 class AtomicWriteTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        self.context = path_safety.open_project_directory(self.root, Path("."))
-        self.fd = self.context.__enter__()
-
-    def tearDown(self) -> None:
-        self.context.__exit__(None, None, None)
-        self.tmp.cleanup()
-
-    def write(self, text: str, *, create: bool) -> None:
-        path_safety.write_text_at(self.fd, "TASKS.md", "TASKS.md", text, create=create)
-
-    def test_read_version_allows_an_unchanged_replacement(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        text, version = path_safety.read_text_with_version_at(self.fd, "TASKS.md", "TASKS.md")
-        self.assertEqual(text, "original")
-        path_safety.write_text_at(
-            self.fd, "TASKS.md", "TASKS.md", text + " updated",
-            create=False, expected_version=version,
-        )
-        self.assertEqual(target.read_text(encoding="utf-8"), "original updated")
-
     def test_read_refuses_a_file_changed_during_read(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        original_fdopen = os.fdopen
+        with project_file() as (target, fd):
+            target.write_text("original")
 
-        @contextmanager
-        def editing_reader(*args, **kwargs):
-            with original_fdopen(*args, **kwargs) as handle:
-                class Reader:
-                    def read(self):
-                        text = handle.read()
-                        target.write_text("concurrent longer edit", encoding="utf-8")
-                        return text
+            def read_and_edit(handle):
+                result = handle.read()
+                target.write_text("concurrent longer edit")
+                return result
 
-                yield Reader()
+            with intercept_io("read", read_and_edit):
+                with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "changed during read"):
+                    read(target, fd)
+            self.assertEqual(target.read_text(), "concurrent longer edit")
 
-        with mock.patch.object(path_safety.os, "fdopen", editing_reader):
-            with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "changed during read"):
-                path_safety.read_text_with_version_at(self.fd, "TASKS.md", "TASKS.md")
-        self.assertEqual(target.read_text(encoding="utf-8"), "concurrent longer edit")
-
-    def test_read_version_refuses_same_size_edits_and_permission_changes(self) -> None:
-        target = self.root / "TASKS.md"
-        for change in ("same-size edit", "permissions"):
-            with self.subTest(change=change):
-                target.write_text("original", encoding="utf-8")
+    @unittest.skipUnless(sys.platform in {"darwin", "linux"}, "requires native metadata copying")
+    def test_replacement_rejects_detected_version_changes(self) -> None:
+        phases = ("since read", "during write", "during write without read version")
+        for phase, change in product(phases, ("contents", "mode", "inode")):
+            with self.subTest(phase=phase, change=change), project_file() as (target, fd):
+                during_write = phase.startswith("during")
+                message = "changed during write" if during_write else "changed since read"
+                target.write_bytes(b"original")
                 target.chmod(0o600)
-                _text, version = path_safety.read_text_with_version_at(self.fd, "TASKS.md", "TASKS.md")
-                if change == "same-size edit":
-                    target.write_text("modified", encoding="utf-8")
-                else:
-                    target.chmod(0o640)
-                before = target.stat()
-                with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "changed since read"):
-                    path_safety.write_text_at(
-                        self.fd, "TASKS.md", "TASKS.md", "stale replacement",
-                        create=False, expected_version=version,
-                    )
-                self.assertEqual(target.read_text(encoding="utf-8"), "modified" if change == "same-size edit" else "original")
-                self.assertEqual(stat.S_IMODE(target.stat().st_mode), stat.S_IMODE(before.st_mode))
-                self.assertEqual(list(self.root.iterdir()), [target])
+                _, version = read(target, fd)
+                real_sync = os.fsync
 
-    def test_failed_write_preserves_existing_or_missing_target(self) -> None:
-        original_fdopen = os.fdopen
+                def mutate():
+                    if change == "contents":
+                        target.write_bytes(b"modified")  # Same byte count.
+                    elif change == "mode":
+                        target.chmod(0o640)
+                    else:
+                        other = target.with_suffix(".edited")
+                        other.write_bytes(b"original")
+                        other.chmod(0o600)
+                        other.replace(target)
 
-        @contextmanager
-        def failing_writer(*args, **kwargs):
-            with original_fdopen(*args, **kwargs) as handle:
-                class PartialWriter:
-                    def fileno(self):
-                        return handle.fileno()
+                def sync_and_mutate(staged_fd):
+                    real_sync(staged_fd)
+                    mutate()
 
-                    def write(self, text):
-                        handle.write(text[:3])
-                        handle.flush()
-                        raise OSError("injected partial write")
+                if not during_write:
+                    mutate()
+                if phase.endswith("without read version"):
+                    version = None
+                with patch.object(os, "fsync", side_effect=sync_and_mutate) as sync:
+                    with self.assertRaisesRegex(path_safety.UnsafeProjectPath, message):
+                        write(target, fd, version=version)
+                self.assertEqual(sync.call_count, int(during_write))
+                self.assertEqual(target.read_bytes(), b"modified" if change == "contents" else b"original")
+                self.assertEqual(mode(target), 0o640 if change == "mode" else 0o600)
+                self.assertEqual(list(target.parent.iterdir()), [target])
 
-                yield PartialWriter()
+    @unittest.skipUnless(sys.platform in {"darwin", "linux"}, "requires native metadata copying")
+    def test_prepublication_failures_keep_the_previous_destination(self) -> None:
+        error = OSError(errno.EIO, "injected publication failure")
+        cleanup_error = PermissionError(errno.EACCES, "cleanup denied")
 
-        for create in (True, False):
-            with self.subTest(create=create):
-                target = self.root / "TASKS.md"
+        def write_prefix(handle, text):
+            handle.write(text[:3])
+            handle.flush()
+            raise error
+
+        for create, fail_at, cleanup_fails in product((False, True), ("write", "metadata", "sync", "publish"), (False, True)):
+            if create and fail_at == "metadata":
+                continue
+            with self.subTest(create=create, failure=fail_at, cleanup=cleanup_fails), project_file() as (target, fd):
                 if not create:
-                    target.write_text("original", encoding="utf-8")
-                with mock.patch.object(path_safety.os, "fdopen", failing_writer):
-                    with self.assertRaisesRegex(OSError, "partial write"):
-                        self.write("replacement", create=create)
+                    target.write_bytes(b"original")
+                    target.chmod(0o640)
+                    before = target.stat()
+                faults = {
+                    "write": intercept_io("write", write_prefix),
+                    "metadata": patch.object(path_safety, "copy_file_metadata", side_effect=error),
+                    "sync": patch.object(os, "fsync", side_effect=error),
+                    "publish": patch.object(os, "link" if create else "rename", side_effect=error),
+                }
+                cleanup = patch.object(os, "unlink", side_effect=cleanup_error) if cleanup_fails else nullcontext()
+                with faults[fail_at], cleanup, self.assertRaises(OSError) as raised:
+                    write(target, fd, create=create)
+                self.assertIs(raised.exception, cleanup_error if cleanup_fails else error)
+                self.assertEqual(len(list(target.parent.glob(".*.tmp"))), int(cleanup_fails))
                 if create:
-                    self.assertEqual(list(self.root.iterdir()), [])
+                    self.assertFalse(target.exists())
                 else:
-                    self.assertEqual(target.read_text(encoding="utf-8"), "original")
-                    self.assertEqual(list(self.root.iterdir()), [target])
+                    self.assertEqual(target.read_bytes(), b"original")
+                    after = target.stat()
+                    self.assertEqual((after.st_ino, after.st_mode), (before.st_ino, before.st_mode))
 
-    def test_failed_publication_preserves_existing_target(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        with mock.patch.object(path_safety.os, "rename", side_effect=OSError("publish failed")):
-            with self.assertRaisesRegex(OSError, "publish failed"):
-                self.write("replacement", create=False)
-        self.assertEqual(target.read_text(encoding="utf-8"), "original")
-        self.assertEqual(list(self.root.iterdir()), [target])
+    def test_creation_preserves_occupied_destinations_at_link_time(self) -> None:
+        for timing, kind in product(("before staging", "at link"), ("regular", "directory", "symlink")):
+            with self.subTest(timing=timing, kind=kind), project_file() as (target, fd):
+                other = target.with_suffix(".outside")
+                other.write_bytes(b"original")
+                real_link = os.link
 
-    def test_create_does_not_clobber_a_target_that_appears(self) -> None:
-        original_link = os.link
-        target = self.root / "TASKS.md"
+                def occupy_destination():
+                    if kind == "regular":
+                        target.write_bytes(b"existing")
+                    elif kind == "directory":
+                        target.mkdir()
+                    else:
+                        target.symlink_to(other)
 
-        def competing_create(*args, **kwargs):
-            target.write_text("other writer", encoding="utf-8")
-            return original_link(*args, **kwargs)
+                def link(*args, **kwargs):
+                    if timing == "at link":
+                        occupy_destination()
+                    return real_link(*args, **kwargs)
 
-        with mock.patch.object(path_safety.os, "link", side_effect=competing_create):
-            with self.assertRaises(path_safety.UnsafeProjectPath):
-                self.write("replacement", create=True)
-        self.assertEqual(target.read_text(encoding="utf-8"), "other writer")
-        self.assertEqual(list(self.root.iterdir()), [target])
+                if timing == "before staging":
+                    occupy_destination()
+                with patch.object(os, "link", side_effect=link), self.assertRaises(path_safety.UnsafeProjectPath):
+                    write(target, fd, create=True)
+                if kind == "regular":
+                    self.assertEqual(target.read_bytes(), b"existing")
+                elif kind == "directory":
+                    self.assertTrue(target.is_dir())
+                else:
+                    self.assertEqual(target.readlink(), other)
+                self.assertEqual(other.read_bytes(), b"original")
+                self.assertEqual(set(target.parent.iterdir()), {other, target})
 
-    def test_replacement_preserves_permissions_and_does_not_modify_hard_links(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        target.chmod(0o640)
-        alias = self.root / "alias.md"
-        alias.hardlink_to(target)
-        self.write("replacement", create=False)
-        self.assertEqual(target.read_text(encoding="utf-8"), "replacement")
-        self.assertEqual(alias.read_text(encoding="utf-8"), "original")
-        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
-
-    def test_replacement_refuses_a_target_changed_during_staging(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        original_fsync = os.fsync
-
-        def competing_edit(descriptor):
-            target.write_text("other writer's longer content", encoding="utf-8")
-            return original_fsync(descriptor)
-
-        with mock.patch.object(path_safety.os, "fsync", side_effect=competing_edit):
-            with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "changed during write"):
-                self.write("replacement", create=False)
-        self.assertEqual(target.read_text(encoding="utf-8"), "other writer's longer content")
-        self.assertEqual(list(self.root.iterdir()), [target])
-
-    def test_failed_flush_keeps_destination_unchanged(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        with mock.patch.object(path_safety.os, "fsync", side_effect=OSError("flush failed")):
-            with self.assertRaisesRegex(OSError, "flush failed"):
-                self.write("replacement", create=False)
-        self.assertEqual(target.read_text(encoding="utf-8"), "original")
-        self.assertEqual(list(self.root.iterdir()), [target])
+    def test_link_cleanup_failure_keeps_a_complete_published_inode(self) -> None:
+        for payload, error_number in product(("", "new value\n", "unicode 🧪"), (None, errno.EACCES)):
+            with self.subTest(payload=payload, errno=error_number), project_file() as (target, fd):
+                denial = OSError("cleanup denied") if error_number is None else OSError(error_number, "cleanup denied")
+                with patch.object(os, "unlink", side_effect=denial), self.assertRaises(path_safety.PublishedCleanupError) as raised:
+                    write(target, fd, payload, create=True)
+                error = raised.exception
+                staged = target.parent / error.temporary_name
+                self.assertEqual(error.errno, error_number)
+                self.assertIs(error.cleanup_error, denial)
+                self.assertEqual(error.relative_path, target.name)
+                self.assertEqual(set(target.parent.iterdir()), {target, staged})
+                self.assertTrue(target.samefile(staged))
+                self.assertEqual(target.read_text(encoding="utf-8"), payload)
 
     def test_missing_safety_primitives_fail_before_creating_files(self) -> None:
-        with mock.patch.object(path_safety, "descriptor_safety_supported", return_value=False):
-            with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "unavailable"):
-                self.write("replacement", create=True)
-        self.assertEqual(list(self.root.iterdir()), [])
-
-    def test_failed_metadata_copy_keeps_existing_destination(self) -> None:
-        target = self.root / "TASKS.md"
-        target.write_text("original", encoding="utf-8")
-        with mock.patch.object(path_safety, "copy_file_metadata", side_effect=OSError("metadata failed")):
-            with self.assertRaisesRegex(OSError, "metadata failed"):
-                self.write("replacement", create=False)
-        self.assertEqual(target.read_text(encoding="utf-8"), "original")
-        self.assertEqual(list(self.root.iterdir()), [target])
+        with project_file() as (target, fd):
+            with patch.object(path_safety, "descriptor_safety_supported", return_value=False):
+                with self.assertRaisesRegex(path_safety.UnsafeProjectPath, "unavailable"):
+                    write(target, fd, create=True)
+            self.assertEqual(list(target.parent.iterdir()), [])
 
     def test_replacement_requires_an_existing_regular_file(self) -> None:
-        with self.assertRaises(FileNotFoundError):
-            self.write("replacement", create=False)
-        self.assertEqual(list(self.root.iterdir()), [])
-
-    def test_symlink_is_rejected_without_modifying_its_target(self) -> None:
-        outside = self.root / "outside.md"
-        outside.write_text("original", encoding="utf-8")
-        (self.root / "TASKS.md").symlink_to(outside)
-        with self.assertRaises(path_safety.UnsafeProjectPath):
-            self.write("replacement", create=False)
-        self.assertEqual(outside.read_text(encoding="utf-8"), "original")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        with project_file() as (target, fd):
+            with self.assertRaises(FileNotFoundError):
+                write(target, fd)
+            self.assertEqual(list(target.parent.iterdir()), [])
+            other = target.with_suffix(".outside")
+            other.write_bytes(b"original")
+            target.symlink_to(other)
+            with self.assertRaises(path_safety.UnsafeProjectPath):
+                write(target, fd)
+            self.assertEqual(target.readlink(), other)
+            self.assertEqual(other.read_bytes(), b"original")
+            self.assertEqual(set(target.parent.iterdir()), {other, target})

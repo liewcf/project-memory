@@ -8,16 +8,27 @@ Exits 0 if all files pass, 1 if any fail.
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
-from metadata import (
-    DOCS_DIR,
-    MEMORY_FILES,
-    parse_frontmatter,
-    resolve_root,
-    validate_metadata,
-)
+from metadata_defaults import DOCS_DIR, MEMORY_FILES, resolve_root
+from metadata_frontmatter import parse_frontmatter
+from metadata_validation import validate_metadata
+
+
+def _validate_file(path: Path) -> list[str]:
+    if not path.exists():
+        return ["File does not exist"]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        return [f"Cannot read file: {exc}"]
+    try:
+        data, _, had_frontmatter = parse_frontmatter(text)
+    except ValueError as exc:
+        return [str(exc)]
+    if not had_frontmatter:
+        return ["No YAML frontmatter found"]
+    return validate_metadata(data, path.name)
 
 
 def main() -> int:
@@ -35,37 +46,7 @@ def main() -> int:
 
     for filename in MEMORY_FILES:
         rel = f"docs/{filename}"
-        path = docs_dir / filename
-
-        if not path.exists():
-            print(f"ERROR: {rel}")
-            print(f"- File does not exist")
-            any_fail = True
-            continue
-
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
-            print(f"ERROR: {rel}")
-            print(f"- Cannot read file: {exc}")
-            any_fail = True
-            continue
-
-        try:
-            metadata, _body, had_fm = parse_frontmatter(text)
-        except ValueError as exc:
-            print(f"ERROR: {rel}")
-            print(f"- {exc}")
-            any_fail = True
-            continue
-
-        if not had_fm:
-            print(f"ERROR: {rel}")
-            print(f"- No YAML frontmatter found")
-            any_fail = True
-            continue
-
-        errors = validate_metadata(metadata, filename)
+        errors = _validate_file(docs_dir / filename)
         if errors:
             print(f"ERROR: {rel}")
             for err in errors:

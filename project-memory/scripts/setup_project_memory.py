@@ -8,7 +8,6 @@ Preview or apply the setup plan from the same preflight checks.
 from __future__ import annotations
 
 import argparse
-from datetime import date
 from enum import Enum, auto
 import os
 from pathlib import Path
@@ -29,6 +28,7 @@ from metadata import (
     parse_frontmatter,
     render_frontmatter,
 )
+from metadata_defaults import today
 from path_safety import (
     FileVersion,
     PublishedCleanupError,
@@ -57,34 +57,24 @@ def memory_location(legacy_path: Path, docs_path: Path) -> MemoryLocation:
 
 
 AGENTS_REQUIREMENT_HEADING = "## Project Memory Requirement"
-LEGACY_REQUIREMENT_LINES = (
-    AGENTS_REQUIREMENT_HEADING,
-    "",
-    (
-        "Keep these project memory files accurate and concise when work changes "
-        "durable context in project folders or repositories:"
-    ),
-    "",
-    "- `docs/PROJECT_CONTEXT.md` for stable project facts, structure, workflows, resources, and constraints.",
-    "- `docs/DECISIONS.md` for dated project, product, technical, process, or content decisions and rationale.",
-    "- `docs/TASKS.md` for current tasks, blockers, and next actions.",
-    (
-        "- `docs/CHANGELOG_WORK.md` for dated notes on changed files, docs, assets, "
-        "behavior, deliverables, process, tooling, checks, and verification."
-    ),
-    "",
-    (
-        "Do not store secrets, credentials, API keys, private tokens, database dumps, "
-        "or sensitive personal data in project memory."
-    ),
-    "",
-    (
-        "docs/*.md memory files use Project Memory Metadata v1 frontmatter; "
-        "preserve it when editing. AGENTS.md stays plain Markdown."
-    ),
+PRE_METADATA_REQUIREMENT = f"""{AGENTS_REQUIREMENT_HEADING}
+
+Keep these project memory files accurate and concise when work changes durable context in project folders or repositories:
+
+- `docs/PROJECT_CONTEXT.md` for stable project facts, structure, workflows, resources, and constraints.
+- `docs/DECISIONS.md` for dated project, product, technical, process, or content decisions and rationale.
+- `docs/TASKS.md` for current tasks, blockers, and next actions.
+- `docs/CHANGELOG_WORK.md` for dated notes on changed files, docs, assets, behavior, deliverables, process, tooling, checks, and verification.
+
+Do not store secrets, credentials, API keys, private tokens, database dumps, or sensitive personal data in project memory."""
+METADATA_REQUIREMENT = (
+    f"{PRE_METADATA_REQUIREMENT}\n\n"
+    "docs/*.md memory files use Project Memory Metadata v1 frontmatter; "
+    "preserve it when editing. AGENTS.md stays plain Markdown."
 )
+LEGACY_REQUIREMENT_LINES = tuple(METADATA_REQUIREMENT.splitlines())
 # Earlier setup versions emitted the same repo-level wording with two path layouts.
-REPO_REQUIREMENT = """## Project Memory Requirement
+REPO_REQUIREMENT = f"""{AGENTS_REQUIREMENT_HEADING}
 
 Keep these repo-level memory files accurate and concise when work changes project context:
 
@@ -95,51 +85,41 @@ Keep these repo-level memory files accurate and concise when work changes projec
 
 Do not store secrets, credentials, API keys, private tokens, database dumps, or sensitive personal data in project memory.
 """
-LEGACY_REQUIREMENTS = (
-    "\n".join(LEGACY_REQUIREMENT_LINES),
-    "\n".join(LEGACY_REQUIREMENT_LINES[:-2]),  # Before Metadata v1.
-    REPO_REQUIREMENT,
-    REPO_REQUIREMENT.replace("`docs/", "`"),
-    AGENTS_REQUIREMENT_HEADING + "\n" + """
+BRIEF_REQUIREMENT = f"""{AGENTS_REQUIREMENT_HEADING}
+
 - `PROJECT_CONTEXT.md` for stable project facts.
 - `DECISIONS.md` for dated technical or product decisions.
 - `TASKS.md` for current tasks.
 - `CHANGELOG_WORK.md` for dated notes.
-""",
-    AGENTS_REQUIREMENT_HEADING + "\n" + """
-- `docs/PROJECT_CONTEXT.md` for stable project facts.
-- `docs/DECISIONS.md` for dated technical or product decisions.
-- `docs/TASKS.md` for current tasks.
-- `docs/CHANGELOG_WORK.md` for dated notes.
-""",
-    AGENTS_REQUIREMENT_HEADING + "\n" + """
-Keep these repo-level memory files accurate and concise when work changes project context:
-
-- `docs/PROJECT_CONTEXT.md` for stable project facts, architecture, workflows, and constraints.
-- `docs/DECISIONS.md` for dated technical or product decisions and rationale.
-- `docs/TASKS.md` for current tasks, blockers, and next actions.
-- `docs/CHANGELOG_WORK.md` for dated notes on changed files, behavior, docs,
-  config, dependencies, tooling, tests, and verification.
-
-Do not store secrets, credentials, API keys, private tokens, database dumps,
-or sensitive personal data in project memory.
-""",
+"""
+LEGACY_REQUIREMENTS = (
+    METADATA_REQUIREMENT,
+    PRE_METADATA_REQUIREMENT,
+    REPO_REQUIREMENT,
+    REPO_REQUIREMENT.replace("`docs/", "`"),
+    BRIEF_REQUIREMENT,
+    BRIEF_REQUIREMENT.replace("- `", "- `docs/"),
+    REPO_REQUIREMENT.replace("docs, config", "docs,\n  config").replace("dumps, or", "dumps,\nor"),
 )
 BEGIN_REQUIREMENT = "<!-- project-memory:begin v1 -->"
 END_REQUIREMENT = "<!-- project-memory:end -->"
-STARTUP_GUIDANCE = (
-    "",
-    "Before substantive work in a fresh, switched, or context-compacted session,",
-    "read applicable instructions, the active sections of `docs/TASKS.md`, and",
-    "the overview and constraints in `docs/PROJECT_CONTEXT.md`. Follow relevant",
-    "headings and links into decisions and work history as needed. Recheck",
-    "drift-prone facts against current project evidence before relying on them.",
-    "In a continuing session, reread changed state before relying on it and",
-    "reread target files before editing them. Keep trivial edits lightweight.",
-)
-AGENTS_REQUIREMENT = "\n".join(
-    (BEGIN_REQUIREMENT, *LEGACY_REQUIREMENT_LINES, *STARTUP_GUIDANCE, END_REQUIREMENT, "")
-)
+STARTUP_GUIDANCE_TEXT = """Before substantive work in a fresh, switched, or context-compacted session,
+read applicable instructions, the active sections of `docs/TASKS.md`, and
+the overview and constraints in `docs/PROJECT_CONTEXT.md`. Follow relevant
+headings and links into decisions and work history as needed. Recheck
+drift-prone facts against current project evidence before relying on them.
+In a continuing session, reread changed state before relying on it and
+reread target files before editing them. Keep trivial edits lightweight."""
+STARTUP_GUIDANCE = ("", *STARTUP_GUIDANCE_TEXT.splitlines())
+AGENTS_REQUIREMENT = f"""{BEGIN_REQUIREMENT}
+{METADATA_REQUIREMENT}
+
+{STARTUP_GUIDANCE_TEXT}
+{END_REQUIREMENT}
+"""
+REQUIREMENT_BLOCKS = (AGENTS_REQUIREMENT, AGENTS_REQUIREMENT.replace("\n", "\r\n"))
+POSSIBLE_REQUIREMENT_HEADING = re.compile(r"project\s+memory\s+requirement")
+
 
 class TextChange(NamedTuple):
     path: Path
@@ -156,8 +136,28 @@ def append_markdown(content: str, addition: str) -> str:
     return content + separator + addition.replace("\n", newline)
 
 
+def needs_requirement_scan(content: str) -> bool:
+    return (
+        any(token in content for token in ("<!--", "```", "~~~"))
+        or POSSIBLE_REQUIREMENT_HEADING.search(content.casefold()) is not None
+    )
+
+
 def requirement_change(content: str) -> str | None:
     """Return the safe replacement text, or None for the intact current block."""
+    if not needs_requirement_scan(content):
+        return append_markdown(content, AGENTS_REQUIREMENT)
+    # A byte-exact block at the start of a line needs no Markdown scan when
+    # its surroundings cannot hide its markers or add a conflicting heading.
+    start = content.find(BEGIN_REQUIREMENT)
+    if start == 0 or (start > 0 and content[start - 1] == "\n"):
+        for block in REQUIREMENT_BLOCKS:
+            if content.startswith(block, start) and not (
+                needs_requirement_scan(content[:start])
+                or needs_requirement_scan(content[start + len(block):])
+            ):
+                return None
+
     lines, unfinished = markdown_lines(content)
     headings = []
     markers = []
@@ -212,17 +212,12 @@ def requirement_change(content: str) -> str | None:
     return append_markdown(content, AGENTS_REQUIREMENT)
 
 
-def today() -> str:
-    return date.today().isoformat()
-
-
 def template_for(filename: str) -> str:
-    current_date = today()
-
     if filename == "AGENTS.md":
         return f"# Agent Instructions\n\n{AGENTS_REQUIREMENT}\n"
 
-    # Build rich body for docs/ memory files
+    metadata = expected_metadata(filename)
+    current_date = metadata["created"]
     bodies = {
         "PROJECT_CONTEXT.md": """# Project Context
 
@@ -284,7 +279,7 @@ def template_for(filename: str) -> str:
     }
 
     body = bodies[filename]
-    fm = render_frontmatter(expected_metadata(filename))
+    fm = render_frontmatter(metadata)
     return f"---\n{fm}---\n\n{body}"
 
 
@@ -327,7 +322,7 @@ def plan_claude_bridge(root: Path) -> TextChange:
             directory_fd, path.name, str(relative), preserve_newlines=True,
         )
     lines, unfinished = markdown_lines(content)
-    imports = []
+    import_count = 0
     for line in lines:
         for target in re.findall(r"(?<![\w\\])@((?:\\ |[^\s`{}<>\"'])+)", line.text):
             target = target.replace("\\ ", " ")
@@ -343,11 +338,11 @@ def plan_claude_bridge(root: Path) -> TextChange:
                 continue
             if parent / imported.name != root / "AGENTS.md":
                 raise UnsafeProjectPath(f"{relative}: unsafe import of AGENTS.md")
-            imports.append(imported)
+            import_count += 1
 
-    if len(imports) > 1:
+    if import_count > 1:
         raise UnsafeProjectPath(f"{relative}: duplicate imports of AGENTS.md. Reconcile them manually")
-    if imports:
+    if import_count:
         return TextChange(path, "unchanged", version=version)
     if unfinished:
         raise UnsafeProjectPath(f"{relative}: unclosed Markdown fence or comment. Reconcile it manually")
@@ -478,19 +473,15 @@ def print_summary(
     *,
     dry_run: bool,
 ) -> None:
-    def show(items: list[str]) -> str:
-        return ", ".join(items) if items else "none"
-
     print("Project memory setup summary (dry run)" if dry_run else "Project memory setup summary")
     print(f"Root: {root}")
     if migrated:
-        print(f"Migrated from root: {show(migrated)}")
+        print(f"Migrated from root: {', '.join(migrated)}")
     if legacy_left_in_place:
-        print(f"Legacy root files left in place: {show(legacy_left_in_place)}")
-    print(f"Created: {show(created)}")
-    print(f"Updated: {show(updated)}")
-    print(f"Existing: {show(existing)}")
-    print(f"Unchanged: {show(unchanged)}")
+        print(f"Legacy root files left in place: {', '.join(legacy_left_in_place)}")
+    for label, items in (("Created", created), ("Updated", updated),
+                         ("Existing", existing), ("Unchanged", unchanged)):
+        print(f"{label}: {', '.join(items) or 'none'}")
 
 
 def main(argv: list[str] | None = None) -> int:

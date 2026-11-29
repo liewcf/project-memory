@@ -2,124 +2,90 @@
 
 from __future__ import annotations
 
-from enum import Enum, auto
 import json
 import re
 
 from metadata_defaults import REQUIRED_FIELDS
 
 
-class _FieldState(Enum):
-    NO_KEY = auto()
-    EMPTY = auto()
-    SCALAR = auto()
-    LIST = auto()
+_OPENING = re.compile(r"\n*---[ \t]*(?:\n|$)")
+_CLOSING = re.compile(r"^---[ \t]*(?:\n|$)", re.MULTILINE)
+_KEY_VALUE = re.compile(r"^(\w[\w-]*)[ \t]*:(?=[ \t]|$)[ \t]*(.*)$")
+_LIST_ITEM = re.compile(r"^([ \t]+)- (.+)$")
+_COMMENT = re.compile(r"(?:^|[ \t])#")
+_RAW_CONTROL = r"\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff"
+_CONTROL = re.compile(rf"[{_RAW_CONTROL}]")
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_PLAIN_PUNCTUATION = re.compile(r"^[-?:](?:[ \t]|$)|:(?:[ \t]|$)")
+_DOUBLE_QUOTED_SPECIAL = re.compile(rf'\\.?|"|[{_RAW_CONTROL}]')
+_SINGLE_QUOTED_SPECIAL = re.compile(rf"''?|[{_RAW_CONTROL}]")
+_QUOTE_PUNCTUATION = re.compile(r":(?:\s|$)|\s#")
+_RENDER_ESCAPE = re.compile(rf"[\t{_RAW_CONTROL}]")
+_IMPLICIT_TYPES = frozenset(
+    ("null", "~", "true", "false", "yes", "no", "on", "off", "y", "n", ".inf", ".nan")
+)
 
 
 def parse_frontmatter(
     text: str,
 ) -> tuple[dict[str, object], str, bool]:
-    stripped = text.lstrip("\n")
-    opening = re.match(r"^---[ \t]*(?:\n|$)", stripped)
+    opening = _OPENING.match(text)
     if opening is None:
         return {}, text, False
 
-    rest = stripped[opening.end() :]
-
-    match = re.compile(r"^---[ \t]*$", re.MULTILINE).search(rest)
-    if match is None:
+    closing = _CLOSING.search(text, opening.end())
+    if closing is None:
         raise ValueError("Unterminated YAML frontmatter: missing closing delimiter")
 
-    yaml_block = rest[: match.start()]
-    body = rest[match.end() :]
-    if body.startswith("\n"):
-        body = body[1:]
-
-    return _parse_yaml_block(yaml_block), body, True
+    data = _parse_yaml_block(text[opening.end() : closing.start()])
+    return data, text[closing.end() :], True
 
 
 def _parse_yaml_block(block: str) -> dict[str, object]:
     result: dict[str, object] = {}
     current_key: str | None = None
-    current_list: list[str] | None = None
-    state = _FieldState.NO_KEY
     list_indent: str | None = None
 
     for raw_line in block.split("\n"):
-        if _is_ignored_yaml_line(raw_line):
+        left_stripped = raw_line.lstrip(" \t")
+        if not left_stripped or left_stripped.startswith("#"):
             continue
 
-        list_value = _parse_list_item(raw_line)
-        if list_value is not None:
-            if state is _FieldState.NO_KEY:
+        list_item = _LIST_ITEM.match(raw_line)
+        if list_item is not None:
+            indent, raw_value = list_item.groups()
+            value = _normalize_scalar_value("list item", raw_value.strip(" \t"))
+            if value is None:
+                raise ValueError("Unsupported empty YAML list item")
+            if current_key is None:
                 raise ValueError("Unsupported YAML list without a key")
-            if state is _FieldState.SCALAR:
+            current_value = result[current_key]
+            if current_value is None:
+                result[current_key] = [value]
+                list_indent = indent
+            elif isinstance(current_value, list):
+                if indent != list_indent:
+                    raise ValueError("Unsupported nested YAML list indentation")
+                current_value.append(value)
+            else:
                 raise ValueError("Unsupported YAML list after a scalar value")
-            indent = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
-            if state is _FieldState.LIST and indent != list_indent:
-                raise ValueError("Unsupported nested YAML list indentation")
-            assert current_key is not None
-            current_list = _append_list_value(
-                result, current_key, current_list, list_value
-            )
-            state = _FieldState.LIST
-            list_indent = indent
             continue
 
-        parsed_pair = _parse_key_value(raw_line)
+        parsed_pair = _KEY_VALUE.match(raw_line)
         if parsed_pair is not None:
-            current_key, raw_value = parsed_pair
+            current_key, raw_value = parsed_pair.groups()
             if current_key in result:
                 raise ValueError(f"Duplicate YAML key: {current_key}")
             result[current_key] = _normalize_scalar_value(
-                current_key, raw_value
-            )
-            current_list = None
-            list_indent = None
-            state = (
-                _FieldState.EMPTY
-                if result[current_key] is None
-                else _FieldState.SCALAR
+                current_key, raw_value.strip(" \t")
             )
             continue
 
-        _reject_nested_yaml(raw_line, current_key)
+        if raw_line.startswith(("  ", "\t")) and current_key is not None:
+            raise ValueError(f"Unsupported nested YAML under key '{current_key}'")
         raise ValueError("Unsupported YAML syntax: unrecognized top-level line")
 
     return result
-
-
-def _is_ignored_yaml_line(raw_line: str) -> bool:
-    return raw_line.strip(" \t") == "" or raw_line.lstrip(" \t").startswith("#")
-
-
-def _parse_list_item(raw_line: str) -> str | None:
-    list_match = re.match(r"^[ \t]+- (.+)$", raw_line)
-    if not list_match:
-        return None
-    value = _normalize_scalar_value("list item", list_match.group(1).strip(" \t"))
-    if value is None:
-        raise ValueError("Unsupported empty YAML list item")
-    return value
-
-
-def _append_list_value(
-    result: dict[str, object],
-    key: str,
-    current_list: list[str] | None,
-    value: str,
-) -> list[str]:
-    values = [] if current_list is None else current_list
-    values.append(value)
-    result[key] = values
-    return values
-
-
-def _parse_key_value(raw_line: str) -> tuple[str, str] | None:
-    kv_match = re.match(r"^(\w[\w-]*)[ \t]*:(?=[ \t]|$)[ \t]*(.*)$", raw_line)
-    if not kv_match:
-        return None
-    return kv_match.group(1), kv_match.group(2).strip(" \t")
 
 
 def _normalize_scalar_value(key: str, raw_value: str) -> str | None:
@@ -129,21 +95,34 @@ def _normalize_scalar_value(key: str, raw_value: str) -> str | None:
         quoted, suffix = _split_quoted_scalar(raw_value)
         if suffix and not (suffix[0] in " \t" and suffix.lstrip(" \t").startswith("#")):
             raise ValueError(f"Unsupported trailing YAML syntax for key '{key}'")
-        return _strip_quotes(quoted)
+        if quoted[0] == "'":
+            return quoted[1:-1].replace("''", "'")
+        try:
+            decoded = json.loads(quoted)
+        except ValueError as exc:
+            raise ValueError("Unsupported double-quoted YAML scalar") from exc
+        if _SURROGATE.search(decoded):
+            raise ValueError("Unsupported unpaired Unicode surrogate")
+        return decoded
 
-    raw_value = re.split(r"(?:^|[ \t])#", raw_value, maxsplit=1)[0].rstrip(" \t")
-    if raw_value.startswith("{") or raw_value.startswith("["):
+    if "#" in raw_value:
+        comment = _COMMENT.search(raw_value)
+        if comment:
+            raw_value = raw_value[: comment.start()].rstrip(" \t")
+    if raw_value.startswith(("{", "[")):
         raise ValueError(
             f"Unsupported YAML syntax for key '{key}': "
-            f"flow mappings/sequences are not supported"
+            "flow mappings/sequences are not supported"
         )
-    if raw_value == "":
+    if not raw_value:
         return None
     if (
         raw_value[0] in "&*!|>%@`]},"
-        or re.match(r"[-?:](?:[ \t]|$)", raw_value)
-        or re.search(r":(?:[ \t]|$)", raw_value)
-        or any(_requires_unicode_escape(char) and char != "\t" for char in raw_value)
+        or (
+            (raw_value[0] in "-?" or ":" in raw_value)
+            and _PLAIN_PUNCTUATION.search(raw_value)
+        )
+        or (not (raw_value.isascii() and raw_value.isprintable()) and _CONTROL.search(raw_value))
     ):
         raise ValueError(f"Unsupported YAML scalar syntax for key '{key}'")
     return raw_value
@@ -151,65 +130,32 @@ def _normalize_scalar_value(key: str, raw_value: str) -> str | None:
 
 def _split_quoted_scalar(value: str) -> tuple[str, str]:
     quote = value[0]
-    index = 1
-    while index < len(value):
-        char = value[index]
-        if quote == '"' and char == "\\":
-            index += 2
+    special = _DOUBLE_QUOTED_SPECIAL if quote == '"' else _SINGLE_QUOTED_SPECIAL
+    for match in special.finditer(value, 1):
+        token = match[0]
+        if token == quote:
+            return value[: match.end()], value[match.end() :]
+        if token == "''" or token.startswith("\\"):
             continue
-        if char == quote:
-            if quote == "'" and index + 1 < len(value) and value[index + 1] == "'":
-                index += 2
-                continue
-            return value[: index + 1], value[index + 1 :]
-        if _requires_unicode_escape(char) and char != "\t":
-            raise ValueError("Unsupported raw YAML control or line separator")
-        index += 1
+        raise ValueError("Unsupported raw YAML control or line separator")
     raise ValueError("Unterminated quoted YAML scalar")
-
-
-def _reject_nested_yaml(raw_line: str, current_key: str | None) -> None:
-    if raw_line.startswith(("  ", "\t")) and current_key is not None:
-        raise ValueError(f"Unsupported nested YAML under key '{current_key}'")
-
-
-def _strip_quotes(value: str) -> str:
-    if len(value) >= 2:
-        double_quoted = value[0] == '"' and value[-1] == '"'
-        single_quoted = value[0] == "'" and value[-1] == "'"
-        if double_quoted:
-            try:
-                decoded = json.loads(value)
-            except (ValueError, TypeError) as exc:
-                raise ValueError("Unsupported double-quoted YAML scalar") from exc
-            if any(0xD800 <= ord(char) <= 0xDFFF for char in decoded):
-                raise ValueError("Unsupported unpaired Unicode surrogate")
-            return decoded
-        if single_quoted:
-            inner = value[1:-1]
-            if re.fullmatch(r"(?:[^']|'')*", inner) is None:
-                raise ValueError("Unsupported single-quoted YAML scalar")
-            return inner.replace("''", "'")
-    return value
 
 
 def _render_scalar(value: object) -> str:
     value = str(value)
-    if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+    ascii_value = value.isascii()
+    if not ascii_value and _SURROGATE.search(value):
         raise ValueError("Unsupported unpaired Unicode surrogate")
     if (
         not value
         or value != value.strip()
         or value[0] in "{}[],'\"#&*!|>%@`-?:"
         or _has_implicit_yaml_type(value)
-        or re.search(r":(?:\s|$)", value)
-        or re.search(r"\s#", value)
-        or any(_requires_unicode_escape(char) for char in value)
+        or ((":" in value or "#" in value) and _QUOTE_PUNCTUATION.search(value))
+        or (not (ascii_value and value.isprintable()) and _RENDER_ESCAPE.search(value))
     ):
-        rendered = json.dumps(value, ensure_ascii=False)
-        return "".join(
-            f"\\u{ord(char):04x}" if _requires_unicode_escape(char) else char
-            for char in rendered
+        return _RENDER_ESCAPE.sub(
+            lambda match: f"\\u{ord(match[0]):04x}", json.dumps(value, ensure_ascii=False)
         )
     return value
 
@@ -219,19 +165,9 @@ def _has_implicit_yaml_type(value: str) -> bool:
     # including dates and implementation-specific numeric spellings, without
     # needing a YAML dependency or an exhaustive numeric grammar.
     return (
-        value.lower() in {"null", "~", "true", "false", "yes", "no", "on", "off", "y", "n"}
-        or value[0] in "+0123456789"
-        or value.lower() in {".inf", ".nan"}
-        or re.match(r"\.\d", value) is not None
-    )
-
-
-def _requires_unicode_escape(char: str) -> bool:
-    codepoint = ord(char)
-    return (
-        codepoint < 32
-        or 0x7F <= codepoint <= 0x9F
-        or codepoint in (0x2028, 0x2029, 0xFFFE, 0xFFFF)
+        value[0] in "+0123456789"
+        or value.lower() in _IMPLICIT_TYPES
+        or (value.startswith(".") and value[1:2].isdecimal())
     )
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import errno
 import os
 import stat
@@ -31,6 +30,12 @@ def copy_file_metadata(source_fd: int, destination_fd: int) -> None:
 
 
 def _copy_darwin_metadata(source_fd: int, destination_fd: int) -> None:
+    import ctypes
+
+    def raise_native_error() -> None:
+        error = ctypes.get_errno() or errno.EIO
+        raise OSError(error, os.strerror(error))
+
     try:
         library = ctypes.CDLL(None, use_errno=True)
         fcopyfile = library.fcopyfile
@@ -55,24 +60,19 @@ def _copy_darwin_metadata(source_fd: int, destination_fd: int) -> None:
     source_acl = get_acl(source_fd, acl_type_extended)
     if not source_acl:
         if ctypes.get_errno() != errno.ENOENT:
-            _raise_native_error()
+            raise_native_error()
         # No source ACL must clear any ACL inherited by the staging file.
         source_acl = init_acl(0)
         if not source_acl:
-            _raise_native_error()
+            raise_native_error()
     try:
         if set_acl(destination_fd, source_acl, acl_type_extended) != 0:
-            _raise_native_error()
+            raise_native_error()
         copyfile_xattr = 1 << 2
         if fcopyfile(source_fd, destination_fd, None, copyfile_xattr) != 0:
-            _raise_native_error()
+            raise_native_error()
     finally:
         free_acl(source_acl)
-
-
-def _raise_native_error() -> None:
-    error = ctypes.get_errno() or errno.EIO
-    raise OSError(error, os.strerror(error))
 
 
 def _copy_linux_metadata(source_fd: int, destination_fd: int) -> None:

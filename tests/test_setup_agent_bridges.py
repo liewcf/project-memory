@@ -2,13 +2,11 @@
 
 import os
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "project-memory/scripts/setup_project_memory.py"
+from cli_support import invoke
 
 
 class SetupAgentBridgesTests(unittest.TestCase):
@@ -18,9 +16,7 @@ class SetupAgentBridgesTests(unittest.TestCase):
         self.root = Path(directory.name)
 
     def run_setup(self, *args):
-        return subprocess.run(
-            [sys.executable, str(SCRIPT), *args], cwd=self.root, capture_output=True, text=True,
-        )
+        return invoke("setup_project_memory.py", *args, cwd=self.root)
 
     def test_creates_bridge_only_on_apply_and_keeps_it_on_repeat(self):
         options = ("--agents", "codex,claude-code,opencode")

@@ -142,6 +142,13 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_*.py"
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s project-memory/tests -p "test_*.py"
 ```
 
+The suite includes generated regression cases and two expected failures for
+Claude imports whose resolution changes during setup. The
+[state transition reference](project-memory/references/state-transitions.md#invariants-and-their-limits)
+gives the proof assumptions and counterexamples. To compare parser throughput
+and repeat CLI latency against a separate original checkout, run
+`python3 tests/benchmark_cli.py /path/to/original-checkout`.
+
 Normal discovery includes the 12 checks in `tests/test_linux_metadata.py` on
 Linux. They use synthetic files and standard-library ACL/xattr APIs, with no
 Docker or extra Python packages required. Other platforms and filesystems

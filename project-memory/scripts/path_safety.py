@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager, nullcontext
 from enum import Enum, auto
 import errno
 import os
@@ -182,13 +182,13 @@ def write_text_at(
     per-file boundary, not a transaction across a whole setup or repair run.
     """
     _require_descriptor_safety()
-    with ExitStack() as stack:
-        if not create:
-            metadata_fd = stack.enter_context(
-                open_project_file(directory_fd, filename, relative_path, writable=True)
-            )
+    metadata_source = (
+        nullcontext(metadata_fd) if create
+        else open_project_file(directory_fd, filename, relative_path, writable=True)
+    )
+    with metadata_source as source_fd:
         _stage_and_publish(
-            directory_fd, filename, relative_path, text, create, metadata_fd,
+            directory_fd, filename, relative_path, text, create, source_fd,
             expected_version,
         )
 
@@ -197,10 +197,8 @@ def _stage_and_publish(
     directory_fd: int, filename: str, relative_path: str, text: str,
     create: bool, metadata_fd: int | None, expected_version: FileVersion | None,
 ) -> None:
-    previous = os.fstat(metadata_fd) if metadata_fd is not None else None
-    if expected_version is not None and (
-        previous is None or file_version(previous) != expected_version
-    ):
+    previous = file_version(os.fstat(metadata_fd)) if metadata_fd is not None else None
+    if expected_version is not None and previous != expected_version:
         raise UnsafeProjectPath(f"Project memory file changed since read: {relative_path}")
     temporary = f".{filename}.{uuid4().hex}.tmp"
     descriptor = os.open(
@@ -242,9 +240,8 @@ def _stage_and_publish(
             state = _PublicationState.PUBLISHED_WITH_TEMP
         else:
             with open_project_file(directory_fd, filename, relative_path, writable=True) as current_fd:
-                current = os.fstat(current_fd)
-            assert previous is not None
-            if file_version(current) != file_version(previous):
+                current = file_version(os.fstat(current_fd))
+            if current != previous:
                 raise UnsafeProjectPath(f"Project memory file changed during write: {relative_path}")
             os.rename(temporary, filename, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
             state = _PublicationState.PUBLISHED

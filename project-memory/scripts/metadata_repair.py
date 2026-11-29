@@ -19,87 +19,28 @@ def repair_metadata(
     touch: bool = False,
 ) -> tuple[dict[str, object], bool]:
     defaults = expected_metadata(filename)
-    repaired: dict[str, object] = dict(data)
-    changed = False
     today_str = today()
 
-    changed = _repair_scalar_fields(repaired, defaults) or changed
-    changed = _repair_dates(repaired, today_str, touch, changed) or changed
-    changed = _repair_list_fields(repaired, defaults) or changed
-    changed = _repair_audience(repaired, defaults) or changed
+    fixes = {field: defaults[field] for field in ("title", "description") if data.get(field) is None}
+    if data.get("doc_type") != defaults["doc_type"]:
+        fixes["doc_type"] = defaults["doc_type"]
+    if data.get("status") not in ALLOWED_STATUSES:
+        fixes["status"] = defaults["status"]
+    if not is_iso_date(data.get("created")):
+        fixes["created"] = today_str
+    if not is_iso_date(data.get("updated")):
+        fixes["updated"] = today_str
 
-    if changed and repaired.get("updated") != today_str:
-        repaired["updated"] = today_str
-
-    return repaired, changed
-
-
-def _repair_scalar_fields(
-    repaired: dict[str, object],
-    defaults: dict[str, object],
-) -> bool:
-    changed = False
-    for field in ("title", "description", "doc_type", "status"):
-        if field not in repaired or repaired[field] is None:
-            repaired[field] = defaults[field]
-            changed = True
-        elif field == "doc_type" and repaired[field] != defaults[field]:
-            repaired[field] = defaults[field]
-            changed = True
-        elif field == "status" and repaired[field] not in ALLOWED_STATUSES:
-            repaired[field] = defaults[field]
-            changed = True
-    return changed
-
-
-def _repair_dates(
-    repaired: dict[str, object],
-    today_str: str,
-    touch: bool,
-    changed: bool,
-) -> bool:
-    date_changed = False
-    created_val = repaired.get("created")
-    if not is_iso_date(created_val):
-        repaired["created"] = today_str
-        date_changed = True
-
-    updated_val = repaired.get("updated")
-    updated_invalid = not is_iso_date(updated_val)
-    if updated_invalid:
-        repaired["updated"] = today_str
-        date_changed = True
-    elif changed or touch:
-        if repaired["updated"] != today_str:
-            date_changed = True
-        repaired["updated"] = today_str
-    return date_changed
-
-
-def _repair_list_fields(
-    repaired: dict[str, object],
-    defaults: dict[str, object],
-) -> bool:
-    changed = False
+    audience = data.get("audience")
     for field in LIST_FIELDS:
-        if not isinstance(repaired.get(field), list):
-            repaired[field] = list(defaults[field])
-            changed = True
-    return changed
+        if not isinstance(data.get(field), list):
+            fixes[field] = defaults[field]
+    if isinstance(audience, list) and any(value not in ALLOWED_AUDIENCES for value in audience):
+        fixes["audience"] = defaults["audience"]
 
-
-def _repair_audience(
-    repaired: dict[str, object],
-    defaults: dict[str, object],
-) -> bool:
-    if isinstance(repaired.get("audience"), list):
-        invalid = [
-            v for v in repaired["audience"] if v not in ALLOWED_AUDIENCES
-        ]
-        if invalid:
-            repaired["audience"] = list(defaults["audience"])
-            return True
-    return False
+    if (fixes or touch) and data.get("updated") != today_str:
+        fixes["updated"] = today_str
+    return {**data, **fixes}, bool(fixes)
 
 
 def ensure_frontmatter(

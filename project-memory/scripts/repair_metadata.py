@@ -10,7 +10,6 @@ Exits 0 on complete success, 1 if repair or temporary-file cleanup failed.
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 from metadata import (
@@ -18,9 +17,8 @@ from metadata import (
     MEMORY_FILES,
     default_body,
     ensure_frontmatter,
-    parse_frontmatter,
-    render_frontmatter,
     expected_metadata,
+    render_frontmatter,
     resolve_root,
 )
 from path_safety import (
@@ -64,37 +62,19 @@ def main() -> int:
                 text, version = read_text_with_version_at(docs_fd, filename, rel)
             except FileNotFoundError:
                 fm = render_frontmatter(expected_metadata(filename))
-                body = default_body(filename)
-                content = f"---\n{fm}---\n\n{body}"
-                try:
-                    write_text_at(
-                        docs_fd,
-                        filename,
-                        rel,
-                        content,
-                        create=True,
-                    )
-                    print(f"Created metadata: {rel}")
-                except PublishedCleanupError as exc:
-                    print(f"PUBLISHED: {rel} (temporary-file cleanup failed: {exc.cleanup_error}; retained name: {exc.temporary_name})")
-                    had_error = True
-                except (OSError, UnsafeProjectPath) as exc:
-                    print(f"SKIPPED: {rel} (cannot write: {exc})")
-                    had_error = True
-                continue
+                updated_text = f"---\n{fm}---\n\n{default_body(filename)}"
+                status, version = "created", None
             except (OSError, UnicodeError, UnsafeProjectPath) as exc:
                 print(f"SKIPPED: {rel} (cannot read: {exc})")
                 had_error = True
                 continue
-
-            try:
-                updated_text, status = ensure_frontmatter(
-                    text, filename, touch=args.touch
-                )
-            except ValueError as exc:
-                print(f"SKIPPED: {rel} ({exc})")
-                had_error = True
-                continue
+            else:
+                try:
+                    updated_text, status = ensure_frontmatter(text, filename, touch=args.touch)
+                except ValueError as exc:
+                    print(f"SKIPPED: {rel} ({exc})")
+                    had_error = True
+                    continue
 
             if status == "unchanged":
                 print(f"Skipped unchanged: {rel}")
@@ -106,7 +86,7 @@ def main() -> int:
                     filename,
                     rel,
                     updated_text,
-                    create=False,
+                    create=status == "created",
                     expected_version=version,
                 )
             except PublishedCleanupError as exc:
@@ -118,10 +98,7 @@ def main() -> int:
                 had_error = True
                 continue
 
-            if status == "added":
-                print(f"Added metadata: {rel}")
-            else:
-                print(f"Updated metadata: {rel}")
+            print(f"{status.capitalize()} metadata: {rel}")
     finally:
         docs_context.__exit__(None, None, None)
 
