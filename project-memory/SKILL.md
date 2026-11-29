@@ -42,7 +42,7 @@ quality/audit questions, and `update` for wrap-up after meaningful work.
 
 ## Setup
 
-For `$project-memory setup`, first follow the Setup preflight in `references/modes.md`.
+Use Python 3.9 or later for the bundled scripts. For `$project-memory setup`, first follow the Setup preflight in `references/modes.md`.
 Resolve the skill directory from this loaded `SKILL.md` path, then run from the target project root:
 
 ```bash

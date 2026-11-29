@@ -46,7 +46,7 @@ class MetadataPreservationTests(unittest.TestCase):
                 source.write_text(ORIGINAL, encoding="utf-8")
                 source.chmod(mode)
                 alias = root / "alias.md"
-                alias.hardlink_to(source)
+                os.link(source, alias)
                 target_directory = root / "docs" if migrate else root
                 target_directory.mkdir(exist_ok=True)
                 attr = b"preserved\x00binary\xff"

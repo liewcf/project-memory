@@ -19,6 +19,11 @@ in `AGENTS.md` or add a Claude Code import.
 
 ## Install
 
+**Python 3.9 is the minimum supported version** for the bundled setup,
+validation, and repair scripts. They use only the standard library.
+Check your interpreter with `python3 --version`. Setup and repair also
+require filesystem support for the permissions and metadata they preserve.
+
 Copy the `project-memory` folder into your Codex skills directory:
 
 ```bash
