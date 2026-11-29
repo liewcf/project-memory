@@ -33,7 +33,7 @@ Infer the mode from the user request:
 - `setup`: initialize missing memory files or migrate legacy root memory files.
 - `update`: update memory after meaningful work or when durable context changed.
 - `review`: inspect memory quality without rewriting by default.
-- `status`: summarize project memory and the recommended next action.
+- `status`: report the recorded next action. Keep it first unless current evidence shows it is blocked. Report unrelated discrepancies separately.
 - `repair`: fix broken or duplicated memory structure while preserving history.
 - `compact`: shorten noisy, stale, or hard-to-scan memory files.
 

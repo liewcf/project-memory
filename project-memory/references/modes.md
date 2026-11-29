@@ -75,7 +75,7 @@ entries.
 - Tie material results to the relevant target (project/checkout, version/artifact or environment), observation date and evidence link or locator. Include only identifying details that affect the claim; a memory edit date does not mean a check was rerun.
 - Distinguish work completed, checks passed, checks pending, accepted limitations and actions awaiting authorization. Keep acceptance tied to its stated scope and conditions; it does not authorize execution or carry over automatically to another target.
 - Reconcile contradictory findings against current evidence for the same target. Revise the current summary, mark superseded conclusions historical and point to replacement evidence. A newer result for a different target does not supersede the older one. Inspect other chats only when requested or provided.
-- Give the next action its prerequisites and authorization boundary when relevant. Saving a proposed action does not start it or grant permission. If authorized work is complete, say so rather than inventing more work.
+- Preserve the recorded next action when reporting or updating ongoing work. Put a prerequisite ahead of it only when current evidence shows why the recorded action cannot proceed. Identify the unmet requirement, its evidence, and what would unblock the action. Saving a proposed action does not start it or grant permission. If authorized work is complete, say so rather than inventing more work.
 
 ### Worked Examples
 
@@ -123,7 +123,7 @@ Use `status` to summarize:
 - Recent work.
 - Important decisions.
 - Blockers or risks.
-- Recommended next action, and whether it is confirmed or inferred.
+- The next action recorded in `docs/TASKS.md`. Report independent discrepancies alongside it. If no next action is recorded, label any suggestion as inferred.
 
 Label absent, stale, or inferred facts. Use `Evidence and Resumable State` above to distinguish completion, verification and authorization.
 

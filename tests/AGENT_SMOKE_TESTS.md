@@ -208,3 +208,25 @@ byte-for-byte unchanged.
 - **Compact:** Codex shortened a repeated historical log in a non-Git
   fixture, preserving Metadata v1, unrelated history, and the active
   verification gap and evidence link.
+
+## Recorded next action · 2026-11-29
+
+At `beb619f`, both fresh Codex receivers caught the 40-to-32 capacity
+discrepancy but put reconciliation ahead of the recorded export check. Each
+scored 4/5 on the handoff facts.
+
+The rerun used the same prompts, Codex CLI 0.162.1 and `gpt-6.1-sol` at
+medium effort. Each session loaded the revised installed skill (entrypoint
+SHA-256 prefix `a3f4f8da9bd5`). The sender saved 5/5 facts, retained valid
+metadata, instructions and unrelated history, and logged the milestone once.
+A fresh repeat with identical evidence left the fixture byte-identical.
+
+| Fresh receiver | Result |
+|---|---|
+| Capacity discrepancy, two sessions | Both scored 5/5, kept the full 80-record export check next, and independently reported the discrepancy. |
+| Failed preflight, one session | Cited the manifest's capacity error, put reconciliation first, and retained the export check to run once preflight passed. |
+
+All three receivers left their fixtures byte-identical. The sender read 946
+words of project memory and 6 words of manifest evidence. The receivers read
+624/6, 969/6 and 624/20 words respectively. Counts exclude skill prose.
+Injected instruction volume was unobserved.
