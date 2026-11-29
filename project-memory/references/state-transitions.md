@@ -139,7 +139,7 @@ argument.
 | Every repair preserves the exact parsed body | Adding metadata to `body` produces a parsed body of `\nbody`, because the writer inserts a blank separator. File reads for metadata repair also normalize CRLF. |
 | Passing validation ensures every title is a string or the dates are ordered | Give otherwise valid metadata a one-item list as its title, or give it a later `created` than `updated`. The validator accepts both. |
 | A read-time version guard excludes every lost update | Writer A checks the version. Writer B edits the destination. Writer A renames its staged file over it. The final check and rename are separate operations. Migration has the analogous check-to-unlink interval. |
-| Preview always predicts a successful apply on an untouched project | Start without `docs/` and put `@docs/../AGENTS.md` in `CLAUDE.md`. Setup creates `docs/`, activating that import. Its bridge recheck can then stop apply after earlier files were created. A direct `@AGENTS.md` import avoids this dependency. |
+| A successful preview guarantees apply can publish every file | Preflight accounts for an import through the planned `docs/` directory. Apply still needs write access and enough disk space to publish the planned files. |
 | Every nonzero exit means nothing changed | An exclusive link can succeed before cleanup fails. The destination exists, and a retained temporary name points to the same inode. |
 
 ### Historical regression coverage

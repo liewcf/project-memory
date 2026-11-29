@@ -18,7 +18,7 @@ import setup_project_memory as setup
 
 def snapshot(root):
     return {
-        path.relative_to(root): (path.stat().st_ino, path.stat().st_mode, path.stat().st_mtime_ns,
+        path.relative_to(root): (path.lstat().st_ino, path.lstat().st_mode, path.lstat().st_mtime_ns,
                                 path.read_bytes() if path.is_file() else None)
         for path in root.rglob("*")
     }
@@ -183,11 +183,14 @@ class SetupProperties(unittest.TestCase):
                 self.assertEqual(parsed["created"], date)
                 self.assertIn(f"\n## {date}\n", body)
 
-    def test_stable_bridge_imports_have_matching_preview_and_apply(self):
+    def test_bridge_imports_have_matching_preview_and_apply(self):
         imports = (
             ("docs/../AGENTS.md", True, True),
+            ("docs/../docs/../AGENTS.md", False, True),
             ("alias/../alias/../AGENTS.md", True, True),
+            ("alias/../alias/../AGENTS.md", False, True),
             ("docs/missing/../../AGENTS.md", False, False),
+            ("missing/../docs/../AGENTS.md", False, False),
             ("missing/../AGENTS.md", False, False),
         )
         for (target, docs_exists, resolves), nested, duplicate in product(imports, (False, True), (False, True)):
@@ -245,7 +248,6 @@ class SetupProperties(unittest.TestCase):
                 "bridge_contents": bridge.read_text(encoding="utf-8"),
             }
 
-    @unittest.expectedFailure
     def test_docs_creation_does_not_invalidate_a_successful_bridge_preview(self):
         original = "@docs/../AGENTS.md\n"
         observed = self.bridge_outcomes(original)
@@ -254,11 +256,10 @@ class SetupProperties(unittest.TestCase):
         self.assertEqual(observed["apply"], observed["preview"], observed)
         self.assertEqual(observed["bridge_contents"], original, observed)
 
-    @unittest.expectedFailure
     def test_docs_creation_cannot_activate_a_duplicate_bridge_after_preflight(self):
         original = "@AGENTS.md\n@docs/../AGENTS.md\n"
         observed = self.bridge_outcomes(original)
-        self.assertIsNotNone(observed["preview_error"], observed)
+        self.assertIn("duplicate imports", observed["preview_error"] or "", observed)
         self.assertEqual(observed["apply_error"], observed["preview_error"], observed)
         self.assertEqual(observed["created"], [], observed)
         self.assertEqual(observed["bridge_contents"], original, observed)
