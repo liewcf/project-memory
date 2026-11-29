@@ -12,6 +12,7 @@ from enum import Enum, auto
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 from typing import NamedTuple
 
@@ -296,7 +297,37 @@ def plan_agents_requirement(root: Path) -> TextChange:
     return TextChange(path, "unchanged" if updated is None else "updated", updated, version)
 
 
-def plan_claude_bridge(root: Path) -> TextChange:
+def resolve_import_parent(
+    path: Path, planned_docs: Path | None, active_links: frozenset[Path] = frozenset(),
+) -> Path:
+    try:
+        return path.resolve(strict=True)
+    except FileNotFoundError as exc:
+        if planned_docs is None or exc.filename != str(planned_docs):
+            raise
+
+    # Walk the path as if the planned directory existed. Keep other missing
+    # components significant, even when the next component is "..".
+    directory = Path(path.anchor)
+    for part in path.parts[1:]:
+        if part == "..":
+            directory = directory.parent
+            continue
+        child = directory / part
+        if child == planned_docs:
+            directory = child
+            continue
+        if child.is_symlink():
+            if child in active_links:
+                raise UnsafeProjectPath(f"Symlink loop in Claude Code import: {child}")
+            child = resolve_import_parent(directory / child.readlink(), planned_docs, active_links | {child})
+        if child != planned_docs and not stat.S_ISDIR(child.stat().st_mode):
+            raise NotADirectoryError(f"Expected a directory in Claude Code import: {child}")
+        directory = child
+    return directory
+
+
+def plan_claude_bridge(root: Path, *, planned_docs: Path | None = None) -> TextChange:
     """Select the repository's one shared Claude instruction entry point."""
     claude_dir = ensure_safe_project_path(root, Path(".claude"))
     if claude_dir.exists() and not claude_dir.is_dir():
@@ -333,7 +364,7 @@ def plan_claude_bridge(root: Path) -> TextChange:
             if Path(os.path.abspath(imported)) != root / "AGENTS.md":
                 continue
             try:
-                parent = imported.parent.resolve(strict=True)
+                parent = resolve_import_parent(imported.parent, planned_docs)
             except FileNotFoundError:
                 continue
             if parent / imported.name != root / "AGENTS.md":
@@ -502,9 +533,11 @@ def main(argv: list[str] | None = None) -> int:
                     "Reconcile the instruction files manually"
                 )
         agents = plan_agents_requirement(root)
-        bridge = plan_claude_bridge(root) if "claude-code" in args.agents else None
-        instructions = [agents] if bridge is None else [agents, bridge]
         changes = plan_memory_files(root)
+        bridge = None
+        if "claude-code" in args.agents:
+            bridge = plan_claude_bridge(root, planned_docs=root / DOCS_DIR)
+        instructions = [agents] if bridge is None else [agents, bridge]
         docs_to_create = [change.filename for change in changes if change.location is MemoryLocation.ABSENT]
         migrated = [change.filename for change in changes if change.location is MemoryLocation.LEGACY_ONLY]
         existing = [change.filename for change in changes

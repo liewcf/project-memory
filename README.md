@@ -123,7 +123,9 @@ python3 "$setup_script" --agents codex,claude-code,opencode
 
 Codex and OpenCode use `AGENTS.md` directly. For Claude Code, setup creates a
 root `CLAUDE.md` containing `@AGENTS.md`, or adds the relative import to the
-existing `CLAUDE.md` or `.claude/CLAUDE.md`. It reuses an active import.
+existing `CLAUDE.md` or `.claude/CLAUDE.md`. Setup also reuses an import such
+as `@docs/../AGENTS.md` that becomes active when it creates `docs/`. If this
+would activate a duplicate import, both preview and apply stop before writing.
 An import shown in a code example, including a multiline code span, stays an
 example. If both Claude instruction files exist, setup asks you to resolve
 which one should hold the import.
@@ -142,8 +144,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p "test_*.py"
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s project-memory/tests -p "test_*.py"
 ```
 
-The suite includes generated regression cases and two expected failures for
-Claude imports whose resolution changes during setup. The
+The suite includes regression cases for Claude imports through existing and
+planned directories. The
 [state transition reference](project-memory/references/state-transitions.md#invariants-and-their-limits)
 gives the proof assumptions and counterexamples. To compare parser throughput
 and repeat CLI latency against a separate original checkout, run
