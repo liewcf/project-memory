@@ -1,6 +1,6 @@
 ---
 name: project-memory
-description: Use to catch up on or resume a project from saved tasks, decisions, and verification. Also use to set up, update, review, repair, or compact project memory.
+description: Use when resuming a project from saved tasks, decisions, and verification, or when setting up, updating, reviewing, repairing, or compacting project memory.
 ---
 
 # Project Memory
