@@ -58,16 +58,21 @@ def memory_location(legacy_path: Path, docs_path: Path) -> MemoryLocation:
 
 
 AGENTS_REQUIREMENT_HEADING = "## Project Memory Requirement"
-PRE_METADATA_REQUIREMENT = f"""{AGENTS_REQUIREMENT_HEADING}
-
-Keep these project memory files accurate and concise when work changes durable context in project folders or repositories:
-
-- `docs/PROJECT_CONTEXT.md` for stable project facts, structure, workflows, resources, and constraints.
-- `docs/DECISIONS.md` for dated project, product, technical, process, or content decisions and rationale.
-- `docs/TASKS.md` for current tasks, blockers, and next actions.
-- `docs/CHANGELOG_WORK.md` for dated notes on changed files, docs, assets, behavior, deliverables, process, tooling, checks, and verification.
-
-Do not store secrets, credentials, API keys, private tokens, database dumps, or sensitive personal data in project memory."""
+PRIVACY_REQUIREMENT = (
+    "Do not store secrets, credentials, API keys, private tokens, database dumps, "
+    "or sensitive personal data in project memory."
+)
+PRE_METADATA_REQUIREMENT = (
+    f"{AGENTS_REQUIREMENT_HEADING}\n\n"
+    "Keep these project memory files accurate and concise when work changes durable context "
+    "in project folders or repositories:\n\n"
+    "- `docs/PROJECT_CONTEXT.md` for stable project facts, structure, workflows, resources, and constraints.\n"
+    "- `docs/DECISIONS.md` for dated project, product, technical, process, or content decisions and rationale.\n"
+    "- `docs/TASKS.md` for current tasks, blockers, and next actions.\n"
+    "- `docs/CHANGELOG_WORK.md` for dated notes on changed files, docs, assets, behavior, "
+    "deliverables, process, tooling, checks, and verification.\n\n"
+    f"{PRIVACY_REQUIREMENT}"
+)
 METADATA_REQUIREMENT = (
     f"{PRE_METADATA_REQUIREMENT}\n\n"
     "docs/*.md memory files use Project Memory Metadata v1 frontmatter; "
@@ -75,17 +80,16 @@ METADATA_REQUIREMENT = (
 )
 LEGACY_REQUIREMENT_LINES = tuple(METADATA_REQUIREMENT.splitlines())
 # Earlier setup versions emitted the same repo-level wording with two path layouts.
-REPO_REQUIREMENT = f"""{AGENTS_REQUIREMENT_HEADING}
-
-Keep these repo-level memory files accurate and concise when work changes project context:
-
-- `docs/PROJECT_CONTEXT.md` for stable project facts, architecture, workflows, and constraints.
-- `docs/DECISIONS.md` for dated technical or product decisions and rationale.
-- `docs/TASKS.md` for current tasks, blockers, and next actions.
-- `docs/CHANGELOG_WORK.md` for dated notes on changed files, behavior, docs, config, dependencies, tooling, tests, and verification.
-
-Do not store secrets, credentials, API keys, private tokens, database dumps, or sensitive personal data in project memory.
-"""
+REPO_REQUIREMENT = (
+    f"{AGENTS_REQUIREMENT_HEADING}\n\n"
+    "Keep these repo-level memory files accurate and concise when work changes project context:\n\n"
+    "- `docs/PROJECT_CONTEXT.md` for stable project facts, architecture, workflows, and constraints.\n"
+    "- `docs/DECISIONS.md` for dated technical or product decisions and rationale.\n"
+    "- `docs/TASKS.md` for current tasks, blockers, and next actions.\n"
+    "- `docs/CHANGELOG_WORK.md` for dated notes on changed files, behavior, docs, config, "
+    "dependencies, tooling, tests, and verification.\n\n"
+    f"{PRIVACY_REQUIREMENT}\n"
+)
 BRIEF_REQUIREMENT = f"""{AGENTS_REQUIREMENT_HEADING}
 
 - `PROJECT_CONTEXT.md` for stable project facts.

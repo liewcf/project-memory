@@ -90,7 +90,10 @@ def main() -> int:
                     expected_version=version,
                 )
             except PublishedCleanupError as exc:
-                print(f"PUBLISHED: {rel} (temporary-file cleanup failed: {exc.cleanup_error}; retained name: {exc.temporary_name})")
+                print(
+                    f"PUBLISHED: {rel} (temporary-file cleanup failed: {exc.cleanup_error}; "
+                    f"retained name: {exc.temporary_name})"
+                )
                 had_error = True
                 continue
             except (OSError, UnsafeProjectPath) as exc:

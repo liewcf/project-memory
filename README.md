@@ -150,9 +150,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s project-memory/tests -
 ```
 
 The suite includes regression cases for Claude imports through existing and
-planned directories. The
-[state transition reference](project-memory/references/state-transitions.md#invariants-and-their-limits)
-gives the proof assumptions and counterexamples. To compare parser throughput
+planned directories. The [regression properties](tests/REGRESSION_PROPERTIES.md)
+explain the proof assumptions and link to counterexamples. To compare parser throughput
 and repeat CLI latency against a separate original checkout, run
 `python3 tests/benchmark_cli.py /path/to/original-checkout`.
 
