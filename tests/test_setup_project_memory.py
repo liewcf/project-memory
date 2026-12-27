@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -433,6 +434,20 @@ class SkillInstructionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn(portable_command, content)
                 self.assertNotIn(hardcoded_command, content)
+
+    def test_setup_previews_can_be_copied_without_applying_changes(self) -> None:
+        guide = SKILL_PATH.parent / "references" / "compatibility.md"
+        for path in (README_PATH, guide):
+            # GitHub's copy button takes the entire fenced block.
+            text = path.read_text(encoding="utf-8")
+            blocks = re.findall(r"^```(?:bash|sh)\n(.*?)\n```$", text, re.MULTILINE | re.DOTALL)
+            previews = [block for block in blocks if "--dry-run" in block]
+            with self.subTest(path=path):
+                self.assertTrue(previews)
+            for preview in previews:
+                with self.subTest(path=path, preview=preview):
+                    self.assertNotIn("\n", preview)
+                    self.assertIn(preview.replace(" --dry-run", "", 1), blocks)
 
 
 if __name__ == "__main__":

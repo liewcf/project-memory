@@ -31,15 +31,29 @@ Start a new session at the project root after installing.
 
 ## Enable the project-local bridge
 
+Set the script path for the skill you installed. This example uses the
+Codex user directory. For a different installation, adjust the path first.
+
+```sh
+setup_script="$HOME/.agents/skills/project-memory/scripts/setup_project_memory.py"
+```
+
 For an installation of uncertain age, check the exact script in an empty
 disposable directory first. Run it with `--help`, confirm the help lists
 `--dry-run` and the directory is still empty, then run it with `--dry-run`
 and confirm the directory stays empty. Older scripts can apply setup when
-given an unknown flag. Once verified, run from the project root.
+given an unknown flag.
+
+From the project root, preview the changes for all three agents.
 
 ```sh
-python3 <project-memory skill dir>/scripts/setup_project_memory.py --dry-run --agents codex,claude-code,opencode
-python3 <project-memory skill dir>/scripts/setup_project_memory.py --agents codex,claude-code,opencode
+python3 "$setup_script" --dry-run --agents codex,claude-code,opencode
+```
+
+Check the project path and the files listed. When you're ready, apply the changes.
+
+```sh
+python3 "$setup_script" --agents codex,claude-code,opencode
 ```
 
 With no selection, setup handles the shared `AGENTS.md` and memory docs.

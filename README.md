@@ -1,6 +1,77 @@
 # Project Memory Skill
 
-Project Memory gives Codex, Claude Code, and OpenCode a shared set of Markdown files for project handoffs. A fresh session can find the active task, the decision behind it, what has been verified, and what to do next. The skill works in Git repositories and ordinary project folders.
+Pick up where you left off in Codex, Claude Code or OpenCode. Project Memory
+saves decisions, checks and next steps in Markdown. It works in Git
+repositories and ordinary project folders.
+
+[Quick start](#install)
+
+## Example handoff
+
+You ask Codex to record the archive lead's decision about which fields to
+export and how to sort them. The next day, you open the same folder in
+Claude Code and ask, “Where did we leave off?”
+
+> The 12-record sample passed. Next, check all 80 records using the approved
+> fields. Sort by accession month to match the archive's folder dividers
+> and keep the original scan labels.
+
+This example is based on a test project. See [what Codex saved](tests/fixtures/handoff/codex-direct-update.diff)
+and the [results for all six handoffs](tests/AGENT_SMOKE_TESTS.md#paired-results-with-a-fixed-model).
+
+## Install
+
+For a fresh Codex install on macOS or Linux, you need Git to download the
+skill and **Python 3.9 or later** (`python3 --version`). The scripts use only
+the standard library. Setup and repair need a filesystem that supports the
+[permissions and metadata they preserve](#metadata-hygiene).
+
+Start in an empty directory outside your project. If the skill is already
+installed, [refresh your copy](#refresh-an-existing-install) instead.
+
+```bash
+git clone https://github.com/liewcf/project-memory.git pm-src
+mkdir -p ~/.agents/skills
+cp -R pm-src/project-memory ~/.agents/skills/
+```
+
+Check that `~/.agents/skills/project-memory/SKILL.md` exists. If Codex
+doesn't list the skill in a new session, restart Codex.
+
+**Claude Code or OpenCode?** Use the [install paths and prompts for your agent](project-memory/references/compatibility.md#vendor-documented-discovery).
+To share `AGENTS.md` with Claude Code, [preview the import](#share-instructions-with-claude-code).
+
+## Usage
+
+Open the project you want to remember in a new Codex session. If it already
+has populated memory in `docs/`, skip straight to `update`.
+
+For first-time setup, ask Codex to create `AGENTS.md` and four files in `docs/`.
+Setup can also migrate older memory files. You can [preview changes first](#manual-setup-script).
+
+```text
+$project-memory setup
+```
+
+Setup creates the structure. To record project facts, decisions and what
+you've checked, ask Codex to update the files.
+
+```text
+$project-memory update
+```
+
+In a fresh session in the same folder, ask for the next action and any
+outstanding checks. Compare the answer with `docs/TASKS.md`.
+
+```text
+$project-memory status
+```
+
+Other supported modes:
+
+- `$project-memory review`: inspect memory quality without rewriting by default.
+- `$project-memory repair`: normalize broken or duplicated memory structure.
+- `$project-memory compact`: shorten noisy or stale memory while preserving useful history.
 
 ## What It Creates
 
@@ -12,52 +83,18 @@ Running setup in a project root creates or updates these files:
 - `docs/TASKS.md`: current tasks, blockers, and next actions.
 - `docs/CHANGELOG_WORK.md`: dated work log for changed files, docs, assets, behavior, deliverables, process, tooling, checks, and verification.
 
-Setup creates missing files and preserves populated memory docs. If your project
-already has memory in `docs/`, run `$project-memory update` directly to refresh
-the facts. Run setup again when you want to upgrade the generated instructions
-in `AGENTS.md` or add a Claude Code import.
+Setup preserves populated memory docs. Run it again to upgrade the generated
+instructions in `AGENTS.md` or add a Claude Code import.
 
-## Install
+## Refresh an existing install
 
-**Python 3.9 is the minimum supported version** for the bundled setup,
-validation, and repair scripts. They use only the standard library.
-Check your interpreter with `python3 --version`. Setup and repair also
-require filesystem support for the permissions and metadata they preserve.
-
-Copy the `project-memory` folder into your Codex skills directory:
-
-```bash
-mkdir -p ~/.agents/skills
-cp -R project-memory ~/.agents/skills/
-```
-
-To refresh an existing installed copy from this checkout:
+From the root of an up-to-date source checkout (`pm-src` above), use `rsync`
+to refresh the installed Codex skill. This replaces matching files in the
+installed copy. Save any local edits first.
 
 ```bash
 rsync -a --exclude '__pycache__' --exclude '.DS_Store' project-memory/ ~/.agents/skills/project-memory/
 ```
-
-Restart Codex or open a new session if the skill does not appear immediately.
-
-For Claude Code or OpenCode, use the same package revision in the appropriate
-skill directory. The [compatibility reference](project-memory/references/compatibility.md)
-covers discovery paths, invocation, precedence, and how to verify the loaded copy.
-
-## Usage
-
-From a project folder or repository root, ask Codex:
-
-```text
-$project-memory setup
-```
-
-Other supported modes:
-
-- `$project-memory status`: summarize current project memory.
-- `$project-memory update`: update memory after meaningful work when durable project context changed.
-- `$project-memory review`: inspect memory quality without rewriting by default.
-- `$project-memory repair`: normalize broken or duplicated memory structure.
-- `$project-memory compact`: shorten noisy or stale memory while preserving useful history.
 
 ## Keeping memory current
 
@@ -87,9 +124,9 @@ update with identical evidence leaves existing file contents unchanged.
 
 ## Manual Setup Script
 
-The setup command is `python3 <project-memory skill dir>/scripts/setup_project_memory.py`.
-Use the folder for the skill you installed. For the Codex installation above,
-set the script path once in your shell.
+The command format is `python3 <project-memory skill dir>/scripts/setup_project_memory.py`.
+Replace `<project-memory skill dir>` with the folder you installed. For the
+Codex install above, set the script path once in your shell.
 
 ```bash
 setup_script="$HOME/.agents/skills/project-memory/scripts/setup_project_memory.py"
@@ -101,11 +138,15 @@ given an unknown option. In an empty disposable directory, run
 directory is still empty. Then run `python3 "$setup_script" --dry-run` there.
 It should list proposed changes and leave the directory empty.
 
-From your project root, preview the changes. Run the second command when
-you are ready to apply them.
+From your project root, preview the changes without writing files.
 
 ```bash
 python3 "$setup_script" --dry-run
+```
+
+Check the project path and proposed changes. When you're ready, apply them.
+
+```bash
 python3 "$setup_script"
 ```
 
@@ -118,11 +159,17 @@ span is safe to keep in your instructions.
 
 ### Share instructions with Claude Code
 
-Add `--agents` to both commands to select the agents you use. For a project
-shared by all three, run the preview first and review the proposed changes.
+With `setup_script` set [as above](#manual-setup-script), list the agents
+you use after `--agents`. This previews setup for all three.
 
 ```bash
 python3 "$setup_script" --dry-run --agents codex,claude-code,opencode
+```
+
+Check which instruction files would change. To apply the changes, use
+the same agent list without `--dry-run`.
+
+```bash
 python3 "$setup_script" --agents codex,claude-code,opencode
 ```
 
@@ -215,20 +262,21 @@ setup also reports that publication occurred. Both return a nonzero exit status.
 The destination is already saved. A migration keeps its legacy source in this
 case, leaving both copies available for reconciliation.
 
-Validate metadata:
+From your project root, validate metadata with the Codex installation above.
 
 ```bash
-python3 <project-memory skill dir>/scripts/validate_metadata.py
-python3 <project-memory skill dir>/scripts/validate_metadata.py --root /path/to/project
+python3 "$HOME/.agents/skills/project-memory/scripts/validate_metadata.py"
 ```
 
-Repair metadata:
+To repair metadata, run this separately. It can change files or create missing ones.
 
 ```bash
-python3 <project-memory skill dir>/scripts/repair_metadata.py
-python3 <project-memory skill dir>/scripts/repair_metadata.py --touch
-python3 <project-memory skill dir>/scripts/repair_metadata.py --root /path/to/project
+python3 "$HOME/.agents/skills/project-memory/scripts/repair_metadata.py"
 ```
+
+Both scripts accept `--root /path/to/project` for a different project folder.
+Add `--touch` to repair only if you want to refresh the `updated` date on
+otherwise unchanged files.
 
 ## Repository layout
 
